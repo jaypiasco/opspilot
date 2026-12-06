@@ -155,6 +155,33 @@ export default function ControlPlanePage() {
   useEffect(() => {
     let active = true;
     void (async () => {
+      if (typeof window !== "undefined") {
+        const searchParams = new URLSearchParams(window.location.search);
+        const oauthError = searchParams.get("auth_error");
+        if (oauthError) {
+          setAuthError(oauthError);
+          searchParams.delete("auth_error");
+          const nextSearch = searchParams.toString();
+          window.history.replaceState(
+            null,
+            "",
+            window.location.pathname + (nextSearch ? `?${nextSearch}` : "")
+          );
+        }
+
+        const hash = window.location.hash;
+        if (hash && hash.includes("oauth_token=")) {
+          const hashParams = new URLSearchParams(hash.slice(1));
+          const oauthToken = hashParams.get("oauth_token");
+          const oauthUser = hashParams.get("oauth_user");
+          if (oauthToken) {
+            sessionStorage.setItem("opspilot_jwt", oauthToken);
+            if (oauthUser) sessionStorage.setItem("opspilot_user", oauthUser);
+            window.history.replaceState(null, "", window.location.pathname + window.location.search);
+          }
+        }
+      }
+
       await checkHealth();
       if (!active) return;
       const saved =
