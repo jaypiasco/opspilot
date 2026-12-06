@@ -20,7 +20,11 @@ _SYSTEM_GUARD = (
 
 
 def classify_route(sanitized_text: str) -> RouteType:
-    lower = sanitized_text.lower()
+    lower = sanitized_text.lower().strip()
+    is_question = lower.startswith(("how ", "what ", "why ", "which ", "when ", "where ")) or lower.endswith("?")
+    has_action_verb = any(k in lower for k in ("create ", "open ", "draft ", "generate ", "write ", "investigate ", "trigger "))
+    if is_question and not has_action_verb:
+        return "qa"
     if any(k in lower for k in ("outage", "500", "incident", "ticket", "jira", "alert", "error rate", "down")):
         return "triage"
     if any(k in lower for k in ("draft", "blog", "digest", "brief", "announcement", "cms", "newsletter")):

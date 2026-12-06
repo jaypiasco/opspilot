@@ -1,6 +1,6 @@
 import hashlib
 import math
-from typing import Iterable
+from collections.abc import Iterable
 
 from google import genai
 from google.genai import types

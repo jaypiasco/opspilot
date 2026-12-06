@@ -1,11 +1,14 @@
 import hashlib
 import hmac
-import json
 import re
 from typing import Any
 
 import httpx
-from mcp.server.fastmcp import FastMCP
+
+try:
+    from mcp.server.mcpserver import MCPServer as FastMCP
+except ImportError:
+    from mcp.server.fastmcp import FastMCP
 from pydantic import BaseModel, Field
 
 from packages.core.config import get_settings
