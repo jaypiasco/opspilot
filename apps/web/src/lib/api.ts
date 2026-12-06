@@ -126,6 +126,13 @@ export async function fetchHealth(): Promise<HealthStatus> {
   return res.json();
 }
 
+export function getGoogleLoginUrl(): string {
+  const apiBase = getApiBase();
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const qs = origin ? `?frontend_origin=${encodeURIComponent(origin)}` : "";
+  return `${apiBase}/auth/google/login${qs}`;
+}
+
 export async function loginOperator(
   username: string,
   password: string

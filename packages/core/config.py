@@ -20,9 +20,15 @@ class Settings(BaseSettings):
     control_plane_jwt_secret: str = "opspilot-jwt-secret"
     control_plane_admin_user: str = "admin"
     control_plane_admin_password: str = "opspilot-admin-dev"
+    control_plane_admin_password_hash: str = ""
     cron_secret: str = ""
     mcp_server_url: str = ""
     cors_origins: str = ""
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    google_redirect_uri: str = ""
+    google_allowed_emails: str = ""
+    frontend_url: str = ""
 
     # LLMs & Embeddings
     gemini_api_key: str = ""
