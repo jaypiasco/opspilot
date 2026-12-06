@@ -10,6 +10,7 @@ from sqlalchemy import text
 from packages.core.db import get_engine
 from services.api.app.routers.admin import admin_router, auth_router
 from services.api.app.routers.ingest import router as ingest_router
+from services.api.app.routers.kb import router as kb_router
 from services.api.app.worker import worker_loop
 
 logger = logging.getLogger("opspilot.api")
@@ -50,6 +51,7 @@ app.add_middleware(
 )
 
 app.include_router(ingest_router)
+app.include_router(kb_router)
 app.include_router(auth_router)
 app.include_router(admin_router)
 
