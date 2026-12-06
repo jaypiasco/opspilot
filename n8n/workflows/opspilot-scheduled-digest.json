@@ -1,0 +1,33 @@
+{
+  "name": "OpsPilot - Scheduled Executive Digest",
+  "nodes": [
+    {
+      "id": "cron-1",
+      "name": "Daily 09:00 Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300],
+      "parameters": {
+        "rule": {
+          "interval": [{"field": "days", "triggerAtHour": 9}]
+        }
+      }
+    },
+    {
+      "id": "http-digest",
+      "name": "Trigger OpsPilot Digest API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [520, 300],
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:8000/ingest/cron/digest?tenant_id=default&period=daily"
+      }
+    }
+  ],
+  "connections": {
+    "Daily 09:00 Trigger": {
+      "main": [[{"node": "Trigger OpsPilot Digest API", "type": "main", "index": 0}]]
+    }
+  }
+}

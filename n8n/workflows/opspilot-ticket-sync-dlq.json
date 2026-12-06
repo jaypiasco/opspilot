@@ -1,0 +1,69 @@
+{
+  "name": "OpsPilot - Ticket Sync & DLQ Alerting",
+  "nodes": [
+    {
+      "id": "wh-1",
+      "name": "OpsPilot Ticket Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "parameters": {
+        "path": "opspilot-ticket-sync",
+        "httpMethod": "POST",
+        "responseMode": "onReceived"
+      }
+    },
+    {
+      "id": "jira-1",
+      "name": "Create Jira Issue",
+      "type": "n8n-nodes-base.jira",
+      "typeVersion": 1,
+      "position": [500, 220],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "resource": "issue",
+        "operation": "create",
+        "project": "={{ $json.body.project || 'OPS' }}",
+        "summary": "={{ $json.body.summary }}",
+        "additionalFields": {
+          "description": "={{ $json.body.description }}"
+        }
+      }
+    },
+    {
+      "id": "slack-ok",
+      "name": "Notify Slack Success",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [780, 180],
+      "parameters": {
+        "resource": "message",
+        "operation": "post",
+        "text": "OpsPilot created Jira ticket: {{ $json.key }}"
+      }
+    },
+    {
+      "id": "dlq-alert",
+      "name": "DLQ Error Alert (Telegram)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [780, 380],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "text": "DLQ ALERT: Jira sync failed for idempotency_key={{ $json.body.idempotency_key }}"
+      }
+    }
+  ],
+  "connections": {
+    "OpsPilot Ticket Webhook": {
+      "main": [[{"node": "Create Jira Issue", "type": "main", "index": 0}]]
+    },
+    "Create Jira Issue": {
+      "main": [
+        [{"node": "Notify Slack Success", "type": "main", "index": 0}],
+        [{"node": "DLQ Error Alert (Telegram)", "type": "main", "index": 0}]
+      ]
+    }
+  }
+}

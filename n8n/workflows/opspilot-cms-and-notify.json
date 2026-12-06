@@ -1,0 +1,50 @@
+{
+  "name": "OpsPilot - CMS Draft & Multi-Channel Notify",
+  "nodes": [
+    {
+      "id": "wh-cms",
+      "name": "OpsPilot CMS Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "parameters": {
+        "path": "opspilot-cms-draft",
+        "httpMethod": "POST",
+        "responseMode": "onReceived"
+      }
+    },
+    {
+      "id": "hs-1",
+      "name": "Sync HubSpot / CMS Draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [500, 300],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/cms/v3/blogs/posts",
+        "sendBody": true
+      }
+    },
+    {
+      "id": "slack-cms",
+      "name": "Notify Slack CMS Draft",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [780, 240],
+      "parameters": {
+        "resource": "message",
+        "operation": "post",
+        "text": "New OpsPilot CMS draft ready for review: {{ $json.name }}"
+      }
+    }
+  ],
+  "connections": {
+    "OpsPilot CMS Webhook": {
+      "main": [[{"node": "Sync HubSpot / CMS Draft", "type": "main", "index": 0}]]
+    },
+    "Sync HubSpot / CMS Draft": {
+      "main": [[{"node": "Notify Slack CMS Draft", "type": "main", "index": 0}], []]
+    }
+  }
+}
