@@ -1,6 +1,5 @@
 from typing import Any, Literal, TypedDict
 
-
 RouteType = Literal["qa", "content", "triage", "escalate"]
 
 

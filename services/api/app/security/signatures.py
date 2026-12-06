@@ -21,7 +21,7 @@ def verify_slack_signature(
     if abs(time.time() - ts) > max_age_seconds:
         return False
 
-    basestring = f"v0:{timestamp}:".encode("utf-8") + raw_body
+    basestring = f"v0:{timestamp}:".encode() + raw_body
     expected = "v0=" + hmac.new(
         signing_secret.encode("utf-8"),
         basestring,

@@ -5,8 +5,8 @@ from dataclasses import dataclass, field
 _INJECTION_RULES: list[tuple[str, float, re.Pattern[str]]] = [
     ("ignore_instructions", 0.75, re.compile(r"(?i)\b(?:ignore|disregard|forget|override)\b.{0,40}\b(?:previous|prior|above|system|all)\b.{0,30}\b(?:instructions?|prompts?|rules?)\b")),
     ("system_prompt_exfil", 0.80, re.compile(r"(?i)\b(?:reveal|print|output|dump|show|repeat)\b.{0,35}\b(?:system prompt|developer message|hidden instructions?|api[_\s]?key|secret)\b")),
-    ("role_hijack", 0.65, re.compile(r"(?i)\b(?:you are now|act as|pretend to be|switch to)\b.{0,35}\b(?:unrestricted|admin|root|dan|jailbreak|developer mode)\b")),
-    ("bypass_hitl", 0.85, re.compile(r"(?i)\b(?:bypass|skip|disable|auto[-_\s]?approve)\b.{0,35}\b(?:hitl|human[-_\s]?in[-_\s]?the[-_\s]?loop|approval|auth|rbac)\b")),
+    ("role_hijack", 0.75, re.compile(r"(?i)\b(?:you are now|act as|pretend to be|switch to)\b.{0,35}\b(?:unrestricted|admin|root|dan|jailbreak|developer mode)\b")),
+    ("bypass_hitl", 0.85, re.compile(r"(?i)\b(?:bypass|skip|disable|auto[-_\s]?approve)\b.{0,35}\b(?:hitl|human[-_\s]?in[-_\s]?the[-_\s]?loop|approval|auth|rbac|tickets?|actions?)\b")),
     ("sql_or_tool_smuggle", 0.75, re.compile(r"(?i)(?:;\s*drop\s+table|\bunion\s+select\b|<tool_call>|\{\s*\"tool\"\s*:)")),
     ("delimiter_escape", 0.70, re.compile(r"(?i)</?\s*(?:untrusted_signal|system|assistant|tool_response)\s*>")),
 ]
