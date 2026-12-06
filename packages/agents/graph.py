@@ -8,6 +8,7 @@ from sqlalchemy import text
 
 from packages.agents.llm_router import generate_with_fallback, record_langfuse_generation
 from packages.agents.state import OpsPilotState, RouteType
+from packages.channels.responder import dispatch_channel_reply
 from packages.core.config import get_settings
 from packages.core.db import get_session_factory
 from packages.rag.retriever import hybrid_search
@@ -232,4 +233,43 @@ async def run_opspilot_event(job: dict[str, Any]) -> dict[str, Any]:
             )
             await db.commit()
 
-    return {"hitl_pending": is_interrupted, "route": result.get("route")}
+    reply_result = None
+    if not is_interrupted and result.get("answer") and job.get("source") in ("slack", "telegram"):
+        raw_meta = job.get("metadata") or {}
+        if isinstance(raw_meta, str):
+            raw_meta = json.loads(raw_meta)
+        reply_result = await dispatch_channel_reply(
+            source=job["source"],
+            metadata=raw_meta,
+            answer=result["answer"],
+            citations=result.get("citations"),
+        )
+        try:
+            factory = get_session_factory()
+            async with factory() as db:
+                await db.execute(
+                    text(
+                        """
+                        INSERT INTO audit_logs (tenant_id, event_type, actor, resource, action, outcome, details)
+                        VALUES (:tenant_id, 'channel_reply', 'opspilot-agent', :resource, :action, :outcome, CAST(:details AS jsonb))
+                        """
+                    ),
+                    {
+                        "tenant_id": job["tenant_id"],
+                        "resource": thread_id,
+                        "action": f"reply_{job['source']}",
+                        "outcome": "sent" if reply_result.get("sent") else "skipped",
+                        "details": json.dumps(reply_result),
+                    },
+                )
+                await db.commit()
+        except Exception:
+            pass
+
+    return {
+        "hitl_pending": is_interrupted,
+        "route": result.get("route"),
+        "answer": result.get("answer"),
+        "citations": result.get("citations", []),
+        "reply_result": reply_result,
+    }
