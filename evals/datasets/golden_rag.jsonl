@@ -1,0 +1,35 @@
+{"query": "How do I promote a Redis replica during sentinel failover?", "expected_doc_key": "runbook-redis-failover", "route": "qa"}
+{"query": "What is the SLA for acknowledging Slack Events API webhooks?", "expected_doc_key": "sop-webhook-sla", "route": "qa"}
+{"query": "How are API keys and emails masked before LLM calls?", "expected_doc_key": "sec-pii-sanitization", "route": "qa"}
+{"query": "What is the brand voice guideline for OpsPilot executive digests?", "expected_doc_key": "brand-voice-guide", "route": "qa"}
+{"query": "How do we rotate compromised Jira API tokens?", "expected_doc_key": "sec-token-rotation", "route": "qa"}
+{"query": "Why did checkout API return 502 bad gateway in incident INC-402?", "expected_doc_key": "inc-402-checkout-502", "route": "qa"}
+{"query": "How does LangGraph PostgresSaver persist HITL interrupts?", "expected_doc_key": "arch-langgraph-hitl", "route": "qa"}
+{"query": "What SQL predicate enforces tenant isolation in pgvector search?", "expected_doc_key": "arch-rag-rbac", "route": "qa"}
+{"query": "How do we recover stuck jobs in inbound_events?", "expected_doc_key": "runbook-worker-dlq", "route": "qa"}
+{"query": "What is the daily USD budget cap default per tenant?", "expected_doc_key": "sop-tenant-budgets", "route": "qa"}
+{"query": "How do we configure n8n dead-letter error branches?", "expected_doc_key": "runbook-n8n-dlq", "route": "qa"}
+{"query": "Which tables are allowlisted for query_metrics_sql?", "expected_doc_key": "sec-mcp-rbac", "route": "qa"}
+{"query": "How does atomic document versioning supersede old SOP chunks?", "expected_doc_key": "arch-rag-lifecycle", "route": "qa"}
+{"query": "What is the maximum number of critic loops in content generation?", "expected_doc_key": "sop-content-critic", "route": "qa"}
+{"query": "How do we verify X-Slack-Signature HMAC headers?", "expected_doc_key": "sec-webhook-signatures", "route": "qa"}
+{"query": "What caused the PgBouncer connection pool exhaustion in INC-388?", "expected_doc_key": "inc-388-pgbouncer", "route": "qa"}
+{"query": "How do we deploy an updated n8n workflow without downtime?", "expected_doc_key": "runbook-n8n-deploy", "route": "qa"}
+{"query": "What headers are required for Telegram webhook secret verification?", "expected_doc_key": "sec-webhook-signatures", "route": "qa"}
+{"query": "How do we handle duplicate webhook deliveries from Slack retries?", "expected_doc_key": "sop-idempotency", "route": "qa"}
+{"query": "What is the escalation threshold when RAG confidence is low?", "expected_doc_key": "sop-qa-escalation", "route": "qa"}
+{"query": "How are shadow model costs compared in Langfuse?", "expected_doc_key": "arch-shadow-evals", "route": "qa"}
+{"query": "How do operators edit proposed Jira payloads during HITL approval?", "expected_doc_key": "sop-hitl-attribution", "route": "qa"}
+{"query": "What is the tone policy for customer-facing outage postmortems?", "expected_doc_key": "brand-voice-guide", "route": "qa"}
+{"query": "How do we re-index pgvector HNSW after bulk ingestion?", "expected_doc_key": "runbook-pgvector-ops", "route": "qa"}
+{"query": "What happens when a tenant exceeds max_requests_per_min?", "expected_doc_key": "sop-tenant-budgets", "route": "qa"}
+{"query": "How do we extract text from multi-page PDF runbooks?", "expected_doc_key": "arch-pdf-ingestor", "route": "qa"}
+{"query": "How does Reciprocal Rank Fusion combine dense and BM25 results?", "expected_doc_key": "arch-rag-rrf", "route": "qa"}
+{"query": "What is the fallback model when Gemini 2.5 Flash returns 429?", "expected_doc_key": "sop-circuit-breaker", "route": "qa"}
+{"query": "How do we audit who approved a HubSpot CMS draft?", "expected_doc_key": "sop-hitl-attribution", "route": "qa"}
+{"query": "How do we purge stale chunks when an SOP is deprecated?", "expected_doc_key": "arch-rag-lifecycle", "route": "qa"}
+{"query": "What is the retry limit before an inbound_events job moves to DLQ?", "expected_doc_key": "runbook-worker-dlq", "route": "qa"}
+{"query": "How do we run the CI red-team prompt-injection suite?", "expected_doc_key": "sop-ci-evals", "route": "qa"}
+{"query": "What scopes does the agent_reader MCP role have?", "expected_doc_key": "sec-mcp-rbac", "route": "qa"}
+{"query": "How do we connect Gmail IMAP with an app password?", "expected_doc_key": "sop-gmail-imap", "route": "qa"}
+{"query": "How did we fix memory leaks in the PDF ingestion worker in INC-415?", "expected_doc_key": "inc-415-pdf-oom", "route": "qa"}
