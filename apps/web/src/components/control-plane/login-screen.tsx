@@ -15,7 +15,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { getApiBase, getGoogleLoginUrl, type HealthStatus } from "@/lib/api";
+import { getApiBase, type HealthStatus } from "@/lib/api";
+import { getSupabaseClient } from "@/lib/supabase";
 
 interface LoginScreenProps {
   health: HealthStatus | null;
@@ -34,14 +35,35 @@ export function LoginScreen({
 }: LoginScreenProps) {
   const [username, setUsername] = useState("admin");
   const [password, setPassword] = useState("");
+  const [googleError, setGoogleError] = useState("");
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     await onLogin(username, password);
   }
 
-  function handleGoogleSignIn() {
-    window.location.href = getGoogleLoginUrl();
+  async function handleGoogleSignIn() {
+    setGoogleError("");
+    setIsGoogleLoading(true);
+    try {
+      const supabase = getSupabaseClient();
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: window.location.origin,
+        },
+      });
+      if (error) {
+        setGoogleError(error.message);
+        setIsGoogleLoading(false);
+      }
+    } catch (err) {
+      setGoogleError(
+        err instanceof Error ? err.message : "Failed to start Google sign-in."
+      );
+      setIsGoogleLoading(false);
+    }
   }
 
   const dbConnected = health?.database === "connected";
@@ -104,7 +126,7 @@ export function LoginScreen({
               variant="outline"
               className="w-full bg-card font-medium text-foreground hover:bg-slate-50"
               onClick={handleGoogleSignIn}
-              disabled={isSubmitting}
+              disabled={isSubmitting || isGoogleLoading}
             >
               <svg
                 className="mr-2 h-4 w-4"
@@ -128,8 +150,17 @@ export function LoginScreen({
                   fill="#EA4335"
                 />
               </svg>
-              Continue with Google
+              {isGoogleLoading ? "Redirecting to Google..." : "Continue with Google"}
             </Button>
+
+            {(authError || googleError) && (
+              <Alert variant="destructive" className="border-rose-200 bg-rose-50 text-rose-800">
+                <AlertCircle className="h-4 w-4 text-rose-600" />
+                <AlertDescription className="text-xs">
+                  {googleError || authError}
+                </AlertDescription>
+              </Alert>
+            )}
 
             <div className="relative flex items-center py-1">
               <Separator className="flex-1" />
