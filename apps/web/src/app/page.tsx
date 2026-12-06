@@ -300,8 +300,6 @@ export default function ControlPlanePage() {
   if (!token) {
     return (
       <LoginScreen
-        health={health}
-        healthError={healthError}
         onLogin={handleLogin}
         authError={authError}
         isSubmitting={isLoggingIn}
