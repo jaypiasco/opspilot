@@ -21,32 +21,15 @@
 
 ## 2. High-Level Architecture
 
-```
-Untrusted Signals (Slack / Telegram / Gmail IMAP / Webhook / Cron)
-        │
-        ▼
-[Layer 1: FastAPI Ingestion & Security Gate]
-  ├── Signature Verification (HMAC-SHA256 / Secret Header)
-  ├── Idempotency Check (UNIQUE source:external_event_id)
-  ├── Presidio + Regex PII/Secret Masking
-  ├── Prompt-Injection Classifier + <untrusted_signal> Delimiter
-  └── Persist `inbound_events` (status='pending') ──▶ 202 Accepted (<3s)
-        │
-        ▼ (Async Worker: SELECT ... FOR UPDATE SKIP LOCKED)
-[Layer 3: LangGraph Stateful Orchestrator + PostgresSaver]
-  ├── Supervisor Router
-  │     ├── Route A: Knowledge Q&A ──▶ [Layer 2: Hybrid RAG (pgvector + BM25 + RRF)]
-  │     ├── Route B: Content / Digest ──▶ Generator + Critic Subgraph (≤3 loops)
-  │     └── Route C: Triage & Action ──▶ Read-Only Tools ──▶ LangGraph interrupt()
-  └── Shadow Model Runner (Primary vs Shadow quality/latency/cost -> Langfuse)
-        │
-        ▼ (Authenticated Operator Approval in Next.js Control Plane)
-[Layer 4: FastMCP Server (RBAC Scopes) + n8n SaaS Workflows]
-  ├── search_runbooks (kb:read)
-  ├── query_metrics_sql (metrics:read, allowlisted read-only)
-  ├── create_issue_ticket (tickets:write, HITL-gated -> Jira / n8n)
-  └── draft_cms_post (cms:write, HITL-gated -> n8n / HubSpot)
-```
+![OpsPilot System Architecture](./docs/diagrams/architecture.svg)
+
+<sub>Source: <a href="./docs/diagrams/architecture.html">Interactive HTML diagram</a></sub>
+
+### Layered Flow
+1. **Layer 1 — FastAPI Ingestion & Security Gate (`services/api`)**: Signature verification (HMAC-SHA256 / secret header), `UNIQUE(source:external_event_id)` idempotency, Presidio + regex PII/secret masking, prompt-injection classifier + `<untrusted_signal>` delimiter, and persistence to `inbound_events` (`status='pending'`) with `202 Accepted` (`<3s` SLA).
+2. **Layer 2 — Hybrid RAG Engine (`packages/rag`)**: `pgvector` HNSW + BM25/FTS with Reciprocal Rank Fusion (RRF), SQL-level `is_active = true`, `tenant_id`, and `role_scope` predicates.
+3. **Layer 3 — LangGraph Stateful Orchestrator (`packages/agents`)**: Async worker (`SELECT ... FOR UPDATE SKIP LOCKED`) driving Supervisor routing across Knowledge Q&A, Generator + Critic (`≤3` loops), and HITL-gated Triage & Action (`interrupt()` backed by `PostgresSaver`), plus Shadow Model Runner to Langfuse.
+4. **Layer 4 — FastMCP + n8n Hybrid Execution (`services/mcp_server`, `n8n/`)**: RBAC-scoped tools (`search_runbooks`, `query_metrics_sql`, `create_issue_ticket`, `draft_cms_post`) gated behind operator approval in the Next.js Control Plane.
 
 ---
 
