@@ -1,17 +1,12 @@
 import hashlib
 import hmac
 import json
-import secrets
 import time
 from collections import defaultdict
-from datetime import UTC, datetime, timedelta
 from typing import Any
-from urllib.parse import urlencode, urlparse
 
 import httpx
-import jwt
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
-from fastapi.responses import RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel
 from sqlalchemy import text
@@ -144,42 +139,11 @@ async def login_for_token(body: LoginRequest, request: Request):
     )
 
 
-def _request_origin(request: Request) -> str:
-    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "http").split(",")[0].strip()
-    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc).split(",")[0].strip()
-    return f"{proto}://{host}"
+class SupabaseLoginRequest(BaseModel):
+    access_token: str
 
 
-def _resolve_frontend_origin(request: Request, requested: str | None = None) -> str:
-    settings = get_settings()
-    if settings.frontend_url:
-        return settings.frontend_url.rstrip("/")
-    allowed = {"http://localhost:3000", "http://127.0.0.1:3000"}
-    if settings.cors_origins:
-        allowed.update(o.strip().rstrip("/") for o in settings.cors_origins.split(",") if o.strip())
-    req_origin = _request_origin(request)
-    allowed.add(req_origin)
-
-    if requested:
-        candidate = requested.strip().rstrip("/")
-        parsed = urlparse(candidate)
-        if candidate in allowed or (
-            parsed.scheme == "https" and parsed.netloc.endswith(".vercel.app")
-        ):
-            return candidate
-    if "localhost:8000" in req_origin or "127.0.0.1:8000" in req_origin:
-        return "http://localhost:3000"
-    return req_origin
-
-
-def _resolve_google_redirect_uri(request: Request) -> str:
-    settings = get_settings()
-    if settings.google_redirect_uri:
-        return settings.google_redirect_uri.strip()
-    return f"{_request_origin(request)}/auth/google/callback"
-
-
-def _is_allowed_google_email(email: str, allowed_spec: str) -> bool:
+def _is_allowed_operator_email(email: str, allowed_spec: str) -> bool:
     if not allowed_spec.strip():
         return True
     email_norm = email.strip().lower()
@@ -194,118 +158,57 @@ def _is_allowed_google_email(email: str, allowed_spec: str) -> bool:
     return False
 
 
-@auth_router.get("/google/login")
-async def google_oauth_login(
-    request: Request,
-    frontend_origin: str | None = Query(default=None),
-):
+@auth_router.post("/supabase", response_model=LoginResponse)
+async def login_with_supabase(body: SupabaseLoginRequest):
     settings = get_settings()
-    target_frontend = _resolve_frontend_origin(request, frontend_origin)
-    if not settings.google_client_id or not settings.google_client_secret:
-        err_qs = urlencode({"auth_error": "Google OAuth is not configured on the backend (missing GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET)."})
-        return RedirectResponse(url=f"{target_frontend}/?{err_qs}", status_code=302)
-
-    state_payload = {
-        "nonce": secrets.token_urlsafe(16),
-        "frontend_origin": target_frontend,
-        "exp": int((datetime.now(UTC) + timedelta(minutes=10)).timestamp()),
-    }
-    state_token = jwt.encode(state_payload, settings.control_plane_jwt_secret, algorithm="HS256")
-    params = urlencode(
-        {
-            "client_id": settings.google_client_id,
-            "redirect_uri": _resolve_google_redirect_uri(request),
-            "response_type": "code",
-            "scope": "openid email profile",
-            "state": state_token,
-            "prompt": "select_account",
-        }
-    )
-    return RedirectResponse(
-        url=f"https://accounts.google.com/o/oauth2/v2/auth?{params}",
-        status_code=302,
-    )
-
-
-@auth_router.get("/google/callback")
-async def google_oauth_callback(
-    request: Request,
-    code: str | None = Query(default=None),
-    state: str | None = Query(default=None),
-    error: str | None = Query(default=None),
-):
-    settings = get_settings()
-    fallback_frontend = _resolve_frontend_origin(request)
-
-    if error:
-        err_qs = urlencode({"auth_error": f"Google sign-in cancelled or failed: {error}"})
-        return RedirectResponse(url=f"{fallback_frontend}/?{err_qs}", status_code=302)
-
-    if not code or not state:
-        err_qs = urlencode({"auth_error": "Missing OAuth authorization code or state."})
-        return RedirectResponse(url=f"{fallback_frontend}/?{err_qs}", status_code=302)
-
-    try:
-        decoded_state = jwt.decode(
-            state,
-            settings.control_plane_jwt_secret,
-            algorithms=["HS256"],
+    supabase_url = settings.supabase_url.strip().rstrip("/")
+    supabase_key = settings.supabase_publishable_key.strip()
+    if not supabase_url or not supabase_key:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Supabase Auth is not configured on the backend.",
         )
-        target_frontend = _resolve_frontend_origin(request, decoded_state.get("frontend_origin"))
-    except jwt.PyJWTError:
-        err_qs = urlencode({"auth_error": "Invalid or expired OAuth state. Please try again."})
-        return RedirectResponse(url=f"{fallback_frontend}/?{err_qs}", status_code=302)
-
-    if not settings.google_client_id or not settings.google_client_secret:
-        err_qs = urlencode({"auth_error": "Google OAuth is not configured on the backend."})
-        return RedirectResponse(url=f"{target_frontend}/?{err_qs}", status_code=302)
 
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
-            token_res = await client.post(
-                "https://oauth2.googleapis.com/token",
-                data={
-                    "code": code,
-                    "client_id": settings.google_client_id,
-                    "client_secret": settings.google_client_secret,
-                    "redirect_uri": _resolve_google_redirect_uri(request),
-                    "grant_type": "authorization_code",
+            res = await client.get(
+                f"{supabase_url}/auth/v1/user",
+                headers={
+                    "Authorization": f"Bearer {body.access_token}",
+                    "apikey": supabase_key,
                 },
             )
-            if token_res.status_code != 200:
-                err_qs = urlencode({"auth_error": "Failed to exchange Google authorization code."})
-                return RedirectResponse(url=f"{target_frontend}/?{err_qs}", status_code=302)
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Unable to reach Supabase Auth to verify session.",
+        ) from exc
 
-            google_access_token = token_res.json().get("access_token")
-            if not google_access_token:
-                err_qs = urlencode({"auth_error": "Google token response missing access_token."})
-                return RedirectResponse(url=f"{target_frontend}/?{err_qs}", status_code=302)
+    if res.status_code != 200:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired Supabase session.",
+        )
 
-            userinfo_res = await client.get(
-                "https://openidconnect.googleapis.com/v1/userinfo",
-                headers={"Authorization": f"Bearer {google_access_token}"},
-            )
-            if userinfo_res.status_code != 200:
-                err_qs = urlencode({"auth_error": "Failed to fetch Google user profile."})
-                return RedirectResponse(url=f"{target_frontend}/?{err_qs}", status_code=302)
+    user = res.json()
+    email = (user.get("email") or "").strip()
+    email_confirmed = bool(user.get("email_confirmed_at") or user.get("confirmed_at"))
+    if not email or not email_confirmed:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Verified email address is required.",
+        )
 
-            profile = userinfo_res.json()
-    except httpx.HTTPError:
-        err_qs = urlencode({"auth_error": "Network error communicating with Google OAuth."})
-        return RedirectResponse(url=f"{target_frontend}/?{err_qs}", status_code=302)
+    if not _is_allowed_operator_email(email, settings.google_allowed_emails):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Account {email} is not authorized for this Control Plane.",
+        )
 
-    email = (profile.get("email") or "").strip()
-    if not email or not profile.get("email_verified", False):
-        err_qs = urlencode({"auth_error": "Google account must have a verified email address."})
-        return RedirectResponse(url=f"{target_frontend}/?{err_qs}", status_code=302)
-
-    if not _is_allowed_google_email(email, settings.google_allowed_emails):
-        err_qs = urlencode({"auth_error": f"Account {email} is not authorized for this Control Plane."})
-        return RedirectResponse(url=f"{target_frontend}/?{err_qs}", status_code=302)
-
-    operator_jwt = create_operator_token(username=email)
-    fragment = urlencode({"oauth_token": operator_jwt, "oauth_user": email})
-    return RedirectResponse(url=f"{target_frontend}/#{fragment}", status_code=302)
+    return LoginResponse(
+        access_token=create_operator_token(email),
+        username=email,
+    )
 
 
 @admin_router.get("/hitl")

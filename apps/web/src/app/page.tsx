@@ -27,6 +27,7 @@ import { Separator } from "@/components/ui/separator";
 import {
   ApiError,
   drainQueue,
+  exchangeSupabaseSession,
   fetchDashboardData,
   fetchHealth,
   loginOperator,
@@ -37,6 +38,7 @@ import {
   type HitlItem,
   type ShadowRun,
 } from "@/lib/api";
+import { getSupabaseClient } from "@/lib/supabase";
 
 type NavTab = "hitl" | "shadow" | "audit" | "kb";
 
@@ -116,6 +118,7 @@ export default function ControlPlanePage() {
       sessionStorage.removeItem("opspilot_jwt");
       sessionStorage.removeItem("opspilot_user");
     }
+    void getSupabaseClient().auth.signOut();
     setToken("");
     setHitlItems([]);
     setShadowRuns([]);
@@ -154,31 +157,60 @@ export default function ControlPlanePage() {
 
   useEffect(() => {
     let active = true;
+    const supabase = getSupabaseClient();
+
+    async function completeSupabaseAuth(supabaseAccessToken: string) {
+      try {
+        const data = await exchangeSupabaseSession(supabaseAccessToken);
+        if (!active) return;
+        sessionStorage.setItem("opspilot_jwt", data.access_token);
+        sessionStorage.setItem("opspilot_user", data.username);
+        setOperatorName(data.username);
+        setToken(data.access_token);
+        setAuthError("");
+        await loadDashboard(data.access_token);
+      } catch (err) {
+        if (!active) return;
+        setAuthError(
+          err instanceof Error ? err.message : "Failed to verify Google sign-in."
+        );
+      }
+    }
+
+    const { data: authSub } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!active || !session?.access_token) return;
+      const existing = sessionStorage.getItem("opspilot_jwt");
+      if (!existing) {
+        void completeSupabaseAuth(session.access_token);
+      }
+    });
+
     void (async () => {
       if (typeof window !== "undefined") {
         const searchParams = new URLSearchParams(window.location.search);
-        const oauthError = searchParams.get("auth_error");
+        const oauthError =
+          searchParams.get("error_description") ||
+          searchParams.get("error") ||
+          searchParams.get("auth_error");
         if (oauthError) {
           setAuthError(oauthError);
-          searchParams.delete("auth_error");
-          const nextSearch = searchParams.toString();
-          window.history.replaceState(
-            null,
-            "",
-            window.location.pathname + (nextSearch ? `?${nextSearch}` : "")
-          );
         }
-
-        const hash = window.location.hash;
-        if (hash && hash.includes("oauth_token=")) {
-          const hashParams = new URLSearchParams(hash.slice(1));
-          const oauthToken = hashParams.get("oauth_token");
-          const oauthUser = hashParams.get("oauth_user");
-          if (oauthToken) {
-            sessionStorage.setItem("opspilot_jwt", oauthToken);
-            if (oauthUser) sessionStorage.setItem("opspilot_user", oauthUser);
-            window.history.replaceState(null, "", window.location.pathname + window.location.search);
-          }
+        if (searchParams.has("code") || searchParams.has("error") || searchParams.has("error_description")) {
+          // Allow Supabase detectSessionInUrl to exchange ?code= first, then clean URL
+          setTimeout(() => {
+            if (!active) return;
+            const clean = new URLSearchParams(window.location.search);
+            clean.delete("code");
+            clean.delete("error");
+            clean.delete("error_description");
+            clean.delete("auth_error");
+            const qs = clean.toString();
+            window.history.replaceState(
+              null,
+              "",
+              window.location.pathname + (qs ? `?${qs}` : "")
+            );
+          }, 500);
         }
       }
 
@@ -192,10 +224,17 @@ export default function ControlPlanePage() {
       if (saved) {
         setToken(saved);
         await loadDashboard(saved);
+      } else {
+        const { data } = await supabase.auth.getSession();
+        if (active && data.session?.access_token) {
+          await completeSupabaseAuth(data.session.access_token);
+        }
       }
     })();
+
     return () => {
       active = false;
+      authSub.subscription.unsubscribe();
     };
   }, [checkHealth, loadDashboard]);
 

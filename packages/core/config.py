@@ -24,11 +24,9 @@ class Settings(BaseSettings):
     cron_secret: str = ""
     mcp_server_url: str = ""
     cors_origins: str = ""
-    google_client_id: str = ""
-    google_client_secret: str = ""
-    google_redirect_uri: str = ""
+    supabase_url: str = "https://mwljacrqiuqqvbwxrgbq.supabase.co"
+    supabase_publishable_key: str = "sb_publishable_20C6aKfwLOVuVLTnaLEsxw_5BGhZJSf"
     google_allowed_emails: str = ""
-    frontend_url: str = ""
 
     # LLMs & Embeddings
     gemini_api_key: str = ""

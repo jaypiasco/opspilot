@@ -126,11 +126,21 @@ export async function fetchHealth(): Promise<HealthStatus> {
   return res.json();
 }
 
-export function getGoogleLoginUrl(): string {
-  const apiBase = getApiBase();
-  const origin = typeof window !== "undefined" ? window.location.origin : "";
-  const qs = origin ? `?frontend_origin=${encodeURIComponent(origin)}` : "";
-  return `${apiBase}/auth/google/login${qs}`;
+export async function exchangeSupabaseSession(
+  accessToken: string
+): Promise<{ access_token: string; username: string }> {
+  const res = await fetch(`${getApiBase()}/auth/supabase`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ access_token: accessToken }),
+  });
+  if (!res.ok) {
+    throw new ApiError(
+      await parseErrorDetail(res, "Failed to verify Supabase session"),
+      res.status
+    );
+  }
+  return res.json();
 }
 
 export async function loginOperator(
