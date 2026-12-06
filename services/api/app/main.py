@@ -1,39 +1,47 @@
 import asyncio
 import contextlib
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
-from packages.core.db import get_engine
-from services.api.app.routers.admin import admin_router, auth_router
+from packages.core.config import get_settings
+from packages.core.db import dispose_engine, get_engine, is_serverless
+from services.api.app.routers.admin import admin_router, auth_router, cron_router
 from services.api.app.routers.ingest import router as ingest_router
 from services.api.app.routers.kb import router as kb_router
-from services.api.app.worker import worker_loop
+from services.api.app.worker import default_event_handler, worker_loop
 
 logger = logging.getLogger("opspilot.api")
 
 
-async def _default_event_handler(job: dict) -> dict:
-    # Wired to LangGraph orchestrator once packages.agents is imported
-    from packages.agents.graph import run_opspilot_event
+def _is_serverless() -> bool:
+    if is_serverless():
+        return True
+    return os.getenv("RUN_INLINE_WORKER", "").strip().lower() in ("0", "false", "no")
 
-    return await run_opspilot_event(job)
+
+_default_event_handler = default_event_handler
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     stop_event = asyncio.Event()
-    worker_task = asyncio.create_task(worker_loop(_default_event_handler, stop_event))
+    worker_task = None
+    if not _is_serverless():
+        worker_task = asyncio.create_task(worker_loop(_default_event_handler, stop_event))
     try:
         yield
     finally:
-        stop_event.set()
-        worker_task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await worker_task
+        if worker_task is not None:
+            stop_event.set()
+            worker_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await worker_task
+        await dispose_engine()
 
 
 app = FastAPI(
@@ -42,9 +50,17 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+_settings = get_settings()
+_cors_origins = ["http://localhost:3000", "http://127.0.0.1:3000"]
+if _settings.cors_origins:
+    _cors_origins.extend(
+        origin.strip() for origin in _settings.cors_origins.split(",") if origin.strip()
+    )
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_origins=_cors_origins,
+    allow_origin_regex=r"^https://.*\.vercel\.app$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -54,6 +70,7 @@ app.include_router(ingest_router)
 app.include_router(kb_router)
 app.include_router(auth_router)
 app.include_router(admin_router)
+app.include_router(cron_router)
 
 
 @app.get("/health")
@@ -63,6 +80,7 @@ async def health_check():
         async with get_engine().connect() as conn:
             await conn.execute(text("SELECT 1"))
             db_ok = True
-    except Exception:
+    except Exception as exc:
+        logger.warning("Health check database probe failed: %s", exc)
         db_ok = False
     return {"status": "ok", "database": "connected" if db_ok else "unreachable"}

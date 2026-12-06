@@ -1,7 +1,6 @@
 from dataclasses import dataclass
 from typing import Any
 
-from rank_bm25 import BM25Okapi
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -130,6 +129,8 @@ def in_memory_hybrid_search(
     ]
     if not filtered:
         return []
+
+    from rank_bm25 import BM25Okapi
 
     tokenized_docs = [d["content"].lower().split() for d in filtered]
     bm25 = BM25Okapi(tokenized_docs)

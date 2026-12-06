@@ -2,7 +2,8 @@ import hmac
 import json
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,9 +15,56 @@ from services.api.app.security.auth import (
     create_operator_token,
     verify_operator_token,
 )
+from services.api.app.worker import default_event_handler, drain_pending_events
 
 auth_router = APIRouter(prefix="/auth", tags=["auth"])
 admin_router = APIRouter(prefix="/admin", tags=["admin"])
+cron_router = APIRouter(prefix="/cron", tags=["cron"])
+
+
+def _check_cron_secret(authorization: str | None, x_opspilot_secret: str | None) -> bool:
+    settings = get_settings()
+    if (
+        settings.cron_secret
+        and authorization
+        and authorization.startswith("Bearer ")
+        and hmac.compare_digest(authorization[7:], settings.cron_secret)
+    ):
+        return True
+    if (
+        settings.opspilot_api_secret
+        and x_opspilot_secret
+        and hmac.compare_digest(x_opspilot_secret, settings.opspilot_api_secret)
+    ):
+        return True
+    return False
+
+
+def verify_cron_auth(
+    authorization: str | None = Header(default=None),
+    x_opspilot_secret: str | None = Header(default=None),
+) -> None:
+    settings = get_settings()
+    if settings.cron_secret or settings.opspilot_api_secret:
+        if not _check_cron_secret(authorization, x_opspilot_secret):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unauthorized")
+
+
+def verify_admin_or_cron_auth(
+    authorization: str | None = Header(default=None),
+    x_opspilot_secret: str | None = Header(default=None),
+) -> None:
+    if _check_cron_secret(authorization, x_opspilot_secret):
+        return
+    if authorization and authorization.startswith("Bearer "):
+        verify_operator_token(
+            HTTPAuthorizationCredentials(scheme="Bearer", credentials=authorization[7:])
+        )
+        return
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Missing operator JWT or cron secret",
+    )
 
 
 class LoginRequest(BaseModel):
@@ -183,3 +231,29 @@ async def list_audit_logs(
         text("SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 100")
     )
     return {"items": [dict(r._mapping) for r in rows.fetchall()]}
+
+
+@admin_router.post("/drain")
+async def admin_drain_queue(
+    max_jobs: int = Query(default=10, ge=1, le=50),
+    time_budget_seconds: float = Query(default=20.0, ge=1.0, le=60.0),
+    _: None = Depends(verify_admin_or_cron_auth),
+):
+    return await drain_pending_events(
+        default_event_handler,
+        max_jobs=max_jobs,
+        time_budget_seconds=time_budget_seconds,
+    )
+
+
+@cron_router.api_route("/drain", methods=["GET", "POST"])
+async def cron_drain_queue(
+    max_jobs: int = Query(default=10, ge=1, le=50),
+    time_budget_seconds: float = Query(default=20.0, ge=1.0, le=60.0),
+    _: None = Depends(verify_cron_auth),
+):
+    return await drain_pending_events(
+        default_event_handler,
+        max_jobs=max_jobs,
+        time_budget_seconds=time_budget_seconds,
+    )

@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -12,6 +13,12 @@ from packages.core.db import get_session_factory
 logger = logging.getLogger("opspilot.worker")
 
 EventHandler = Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
+
+
+async def default_event_handler(job: dict[str, Any]) -> dict[str, Any]:
+    from packages.agents.graph import run_opspilot_event
+
+    return await run_opspilot_event(job)
 
 
 async def check_and_increment_tenant_budget(db: AsyncSession, tenant_id: str) -> bool:
@@ -81,16 +88,17 @@ async def claim_next_inbound_event(db: AsyncSession) -> dict[str, Any] | None:
 
 async def process_one_event(handler: EventHandler) -> bool:
     factory = get_session_factory()
-    async with factory() as db:
-        job = await claim_next_inbound_event(db)
-        if not job:
-            return False
+    job: dict[str, Any] | None = None
+    try:
+        async with factory() as db:
+            job = await claim_next_inbound_event(db)
+            if not job:
+                return False
 
-        event_id = str(job["id"])
-        tenant_id = job["tenant_id"]
-        thread_id = job["thread_id"] or str(uuid.uuid4())
+            event_id = str(job["id"])
+            tenant_id = job["tenant_id"]
+            thread_id = job["thread_id"] or str(uuid.uuid4())
 
-        try:
             within_budget = await check_and_increment_tenant_budget(db, tenant_id)
             if not within_budget:
                 await db.execute(
@@ -105,9 +113,11 @@ async def process_one_event(handler: EventHandler) -> bool:
                 )
                 await db.commit()
                 return True
+            await db.commit()
 
-            result = await handler({**job, "thread_id": thread_id})
-            final_status = "awaiting_hitl" if result.get("hitl_pending") else "completed"
+        result = await handler({**job, "thread_id": thread_id})
+        final_status = "awaiting_hitl" if result.get("hitl_pending") else "completed"
+        async with factory() as db:
             await db.execute(
                 text(
                     """
@@ -119,9 +129,14 @@ async def process_one_event(handler: EventHandler) -> bool:
                 {"status": final_status, "thread_id": thread_id, "id": event_id},
             )
             await db.commit()
-        except Exception as exc:
-            logger.exception("Failed processing inbound_event %s", event_id)
-            next_status = "dlq" if job["attempts"] >= 5 else "pending"
+        return True
+    except Exception as exc:
+        if job is None:
+            raise
+        event_id = str(job["id"])
+        logger.exception("Failed processing inbound_event %s", event_id)
+        next_status = "dlq" if job["attempts"] >= 5 else "pending"
+        async with factory() as db:
             await db.execute(
                 text(
                     """
@@ -134,6 +149,34 @@ async def process_one_event(handler: EventHandler) -> bool:
             )
             await db.commit()
         return True
+
+
+async def drain_pending_events(
+    handler: EventHandler,
+    *,
+    max_jobs: int = 10,
+    time_budget_seconds: float = 20.0,
+) -> dict[str, Any]:
+    start = time.monotonic()
+    processed = 0
+    more_pending = False
+
+    while processed < max_jobs and (time.monotonic() - start) < time_budget_seconds:
+        did_process = await process_one_event(handler)
+        if not did_process:
+            more_pending = False
+            break
+        processed += 1
+    else:
+        if processed > 0:
+            more_pending = True
+
+    elapsed_ms = int((time.monotonic() - start) * 1000)
+    return {
+        "processed": processed,
+        "more_pending": more_pending,
+        "elapsed_ms": elapsed_ms,
+    }
 
 
 async def worker_loop(handler: EventHandler, stop_event: asyncio.Event, poll_seconds: float = 1.5):

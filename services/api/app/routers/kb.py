@@ -60,7 +60,13 @@ async def ingest_pdf_doc(
     raw = await file.read()
     if not raw:
         raise HTTPException(status_code=400, detail="Empty PDF upload")
-    text_content = extract_text_from_pdf(raw)
+    try:
+        text_content = extract_text_from_pdf(raw)
+    except ImportError as exc:
+        raise HTTPException(
+            status_code=501,
+            detail="PDF extraction is unavailable in this runtime; use POST /kb/ingest with extracted text.",
+        ) from exc
     scopes = [s.strip() for s in role_scope.split(",") if s.strip()]
     res = await ingest_document(
         db,

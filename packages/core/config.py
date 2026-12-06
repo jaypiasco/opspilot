@@ -20,13 +20,16 @@ class Settings(BaseSettings):
     control_plane_jwt_secret: str = "opspilot-jwt-secret"
     control_plane_admin_user: str = "admin"
     control_plane_admin_password: str = "opspilot-admin-dev"
+    cron_secret: str = ""
+    mcp_server_url: str = ""
+    cors_origins: str = ""
 
     # LLMs & Embeddings
     gemini_api_key: str = ""
     openai_api_key: str = ""
     anthropic_api_key: str = ""
-    primary_model: str = "gemini-2.5-flash"
-    shadow_model: str = "gemini-2.5-pro"
+    primary_model: str = "gemini-3.5-flash-lite"
+    shadow_model: str = "gemini-3.8-flash"
     embedding_model: str = "gemini-embedding-001"
     embedding_dim: int = 768
 

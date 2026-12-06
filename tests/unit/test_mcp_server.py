@@ -1,5 +1,6 @@
 import pytest
 
+from packages.core.config import get_settings
 from services.mcp_server.rbac import ScopeCheckError
 from services.mcp_server.server import (
     CreateTicketInput,
@@ -21,7 +22,8 @@ def test_mcp_rbac_and_sql_allowlist():
         query_metrics_sql(QueryMetricsInput(table="inbound_events", caller_role="unknown_role"))
 
 
-async def test_mcp_hitl_token_enforcement():
+async def test_mcp_hitl_token_enforcement(monkeypatch):
+    monkeypatch.setattr(get_settings(), "n8n_base_url", "")
     idem = "tickets:evt-123"
     with pytest.raises(PermissionError):
         await create_issue_ticket(

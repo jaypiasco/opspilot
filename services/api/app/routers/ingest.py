@@ -1,14 +1,16 @@
 import hashlib
+import hmac
 import json
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.core.config import get_settings
-from packages.core.db import get_db
+from packages.core.db import get_db, is_serverless
 from services.api.app.security.injection_guard import check_and_harden_input
 from services.api.app.security.pii import sanitize_pii
 from services.api.app.security.signatures import (
@@ -160,7 +162,7 @@ async def ingest_slack(
 
     payload = json.loads(raw_body.decode("utf-8"))
     if payload.get("type") == "url_verification":
-        return {"challenge": payload.get("challenge")}
+        return JSONResponse(content={"challenge": payload.get("challenge")}, status_code=200)
 
     event = payload.get("event", {})
     if event.get("bot_id"):
@@ -248,8 +250,26 @@ async def trigger_digest(
     tenant_id: str = "default",
     period: str = "daily",
     db: AsyncSession = Depends(get_db),
+    authorization: str | None = Header(default=None),
+    x_opspilot_secret: str | None = Header(default=None),
 ):
     import datetime
+
+    settings = get_settings()
+    if is_serverless() or settings.cron_secret or x_opspilot_secret is not None:
+        bearer_ok = bool(
+            settings.cron_secret
+            and authorization
+            and authorization.startswith("Bearer ")
+            and hmac.compare_digest(authorization[7:], settings.cron_secret)
+        )
+        secret_ok = bool(
+            settings.opspilot_api_secret
+            and x_opspilot_secret
+            and hmac.compare_digest(x_opspilot_secret, settings.opspilot_api_secret)
+        )
+        if not (bearer_ok or secret_ok):
+            raise HTTPException(status_code=401, detail="Unauthorized cron trigger")
 
     bucket = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%d-%H")
     return await _enqueue_sanitized_signal(
