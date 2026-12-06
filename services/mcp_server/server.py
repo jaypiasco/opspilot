@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import os
 import re
 from typing import Any
 
@@ -138,4 +139,14 @@ async def draft_cms_post(params: DraftCmsPostInput) -> dict[str, Any]:
 
 
 if __name__ == "__main__":
-    mcp.run()
+    port = os.getenv("PORT")
+    transport = os.getenv("MCP_TRANSPORT", "streamable-http" if port else "stdio")
+    if transport == "streamable-http":
+        mcp.run(
+            transport="streamable-http",
+            host="0.0.0.0",
+            port=int(port or "8001"),
+            stateless_http=True,
+        )
+    else:
+        mcp.run()
