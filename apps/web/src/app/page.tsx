@@ -10,7 +10,19 @@ import {
   XCircle,
 } from "lucide-react";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
+function getApiBase(): string {
+  const raw = (process.env.NEXT_PUBLIC_API_BASE_URL || "").trim();
+  if (raw) {
+    return raw.replace(/\/+$/, "");
+  }
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname;
+    if (host !== "localhost" && host !== "127.0.0.1") {
+      return "/api";
+    }
+  }
+  return "http://localhost:8000";
+}
 
 interface HitlItem {
   id: string;
@@ -61,12 +73,13 @@ export default function ControlPlanePage() {
   } | null>(null);
 
   const loadDashboard = useCallback(async (jwt: string) => {
+    const apiBase = getApiBase();
     const headers = { Authorization: `Bearer ${jwt}` };
     const [hRes, sRes, aRes, mRes] = await Promise.all([
-      fetch(`${API_BASE}/admin/hitl?status_filter=all`, { headers }),
-      fetch(`${API_BASE}/admin/shadow-runs`, { headers }),
-      fetch(`${API_BASE}/admin/audit-logs`, { headers }),
-      fetch(`${API_BASE}/admin/metrics`, { headers }),
+      fetch(`${apiBase}/admin/hitl?status_filter=all`, { headers }),
+      fetch(`${apiBase}/admin/shadow-runs`, { headers }),
+      fetch(`${apiBase}/admin/audit-logs`, { headers }),
+      fetch(`${apiBase}/admin/metrics`, { headers }),
     ]);
     if (hRes.ok) setHitlItems((await hRes.json()).items || []);
     if (sRes.ok) setShadowRuns((await sRes.json()).items || []);
@@ -85,8 +98,9 @@ export default function ControlPlanePage() {
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
     setAuthError("");
+    const apiBase = getApiBase();
     try {
-      const res = await fetch(`${API_BASE}/auth/token`, {
+      const res = await fetch(`${apiBase}/auth/token`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username, password }),
@@ -100,13 +114,14 @@ export default function ControlPlanePage() {
       setToken(data.access_token);
       await loadDashboard(data.access_token);
     } catch {
-      setAuthError("Cannot reach FastAPI backend at " + API_BASE);
+      setAuthError("Cannot reach FastAPI backend at " + apiBase);
     }
   }
 
   async function handleDecision(id: string, decision: "approved" | "rejected") {
     if (!token) return;
-    await fetch(`${API_BASE}/admin/hitl/${id}/decision`, {
+    const apiBase = getApiBase();
+    await fetch(`${apiBase}/admin/hitl/${id}/decision`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

@@ -22,9 +22,14 @@ node_modules/
 out/
 apps/web/.next/
 apps/web/node_modules/
+apps/web/next-env.d.ts
+*.tsbuildinfo
 
 # OS / IDE
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
+
+# Vercel
+.vercel/

@@ -1,3 +1,4 @@
+import logging
 import time
 from dataclasses import dataclass
 
@@ -6,8 +7,12 @@ from google.genai import types
 
 from packages.core.config import get_settings
 
+logger = logging.getLogger("opspilot.llm_router")
+
 # Approximate per-1M token pricing (USD)
 _MODEL_PRICING_PER_1M: dict[str, tuple[float, float]] = {
+    "gemini-3.5-flash-lite": (0.10, 0.40),
+    "gemini-3.8-flash": (0.15, 0.60),
     "gemini-2.5-flash": (0.15, 0.60),
     "gemini-2.5-pro": (1.25, 10.00),
     "gpt-4o-mini": (0.15, 0.60),
@@ -90,29 +95,68 @@ def record_langfuse_generation(
     thread_id: str,
     tenant_id: str,
     resp: LLMResponse,
+    input_preview: str | None = None,
 ) -> None:
     settings = get_settings()
     if not (settings.langfuse_public_key and settings.langfuse_secret_key):
         return
     try:
+        import langfuse as langfuse_mod
         from langfuse import Langfuse
 
         lf = Langfuse(
             public_key=settings.langfuse_public_key,
             secret_key=settings.langfuse_secret_key,
             host=settings.langfuse_host,
+            environment=settings.langfuse_environment or None,
         )
-        trace = lf.trace(
-            name=trace_name,
-            session_id=thread_id,
-            metadata={"tenant_id": tenant_id},
-        )
-        trace.generation(
-            name=trace_name,
-            model=resp.model,
-            output=resp.text[:500],
-            usage={"input": resp.input_tokens, "output": resp.output_tokens},
-            metadata={"latency_ms": resp.latency_ms, "cost_usd": resp.cost_usd},
-        )
-    except Exception:
-        pass
+        obs_kwargs = {
+            "name": trace_name,
+            "as_type": "generation",
+            "model": resp.model,
+            "output": resp.text[:500],
+            "usage_details": {"input": resp.input_tokens, "output": resp.output_tokens},
+            "cost_details": {"total": resp.cost_usd},
+            "metadata": {
+                "tenant_id": tenant_id,
+                "thread_id": thread_id,
+                "latency_ms": resp.latency_ms,
+                "cost_usd": resp.cost_usd,
+            },
+        }
+        if input_preview is not None:
+            obs_kwargs["input"] = input_preview[:500]
+
+        if hasattr(lf, "start_as_current_observation"):
+            propagate = getattr(langfuse_mod, "propagate_attributes", None)
+            if propagate is not None:
+                with propagate(
+                    session_id=thread_id[:200],
+                    trace_name=trace_name[:200],
+                    metadata={"tenant_id": str(tenant_id)[:180]},
+                ):
+                    with lf.start_as_current_observation(**obs_kwargs):
+                        pass
+            else:
+                with lf.start_as_current_observation(**obs_kwargs):
+                    pass
+        elif hasattr(lf, "start_observation"):
+            gen = lf.start_observation(**obs_kwargs)
+            gen.end()
+        elif hasattr(lf, "trace"):
+            trace = lf.trace(
+                name=trace_name,
+                session_id=thread_id,
+                metadata={"tenant_id": tenant_id},
+            )
+            trace.generation(
+                name=trace_name,
+                model=resp.model,
+                input=input_preview[:500] if input_preview else None,
+                output=resp.text[:500],
+                usage={"input": resp.input_tokens, "output": resp.output_tokens},
+                metadata={"latency_ms": resp.latency_ms, "cost_usd": resp.cost_usd},
+            )
+        lf.flush()
+    except Exception as exc:
+        logger.warning("Failed to record Langfuse generation for %s: %s", trace_name, exc)
