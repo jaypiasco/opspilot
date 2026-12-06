@@ -76,6 +76,13 @@ export interface ControlPlaneMetrics {
     avg_shadow_latency_ms?: number;
   };
   tenant_budgets?: TenantBudget[];
+  cache_summary?: {
+    hit_rate?: number | null;
+    hits?: number;
+    misses?: number;
+    total_requests?: number;
+  };
+  cache_hit_rate?: number | null;
 }
 
 export interface HealthStatus {

@@ -1,3 +1,4 @@
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -16,6 +17,7 @@ class RetrievedChunk:
     content: str
     rrf_score: float
     metadata: dict[str, Any]
+    rerank_score: float | None = None
 
 
 def rrf_fuse(
@@ -32,6 +34,70 @@ def rrf_fuse(
     return scores
 
 
+def rerank_chunks(
+    query: str,
+    chunks: list[RetrievedChunk],
+    *,
+    top_k: int = 5,
+) -> list[RetrievedChunk]:
+    """Deterministic lexical + identifier + RRF reranker with zero external model calls."""
+    if not chunks or top_k <= 0:
+        return []
+
+    max_rrf = max((c.rrf_score for c in chunks), default=0.0)
+    query_lower = query.lower().strip()
+    query_tokens = re.findall(r"[a-z0-9]{2,}", query_lower)
+    unique_query_tokens = list(dict.fromkeys(query_tokens))
+    identifiers = list(dict.fromkeys(re.findall(r"[a-z0-9]+(?:[-_][a-z0-9]+)+", query_lower)))
+    bigrams = [f"{query_tokens[i]} {query_tokens[i + 1]}" for i in range(len(query_tokens) - 1)]
+    normalized_phrase = " ".join(query_tokens)
+
+    scored: list[RetrievedChunk] = []
+    for chunk in chunks:
+        norm_rrf = (chunk.rrf_score / max_rrf) if max_rrf > 0 else 0.0
+
+        if not unique_query_tokens:
+            token_coverage = 0.0
+            phrase_bonus = 0.0
+        else:
+            haystack_raw = f"{chunk.title} {chunk.doc_key} {chunk.content}".lower()
+            haystack_tokens_list = re.findall(r"[a-z0-9]{2,}", haystack_raw)
+            haystack_tokens = set(haystack_tokens_list)
+            haystack_norm = " ".join(haystack_tokens_list)
+
+            matched_tokens = sum(1 for tok in unique_query_tokens if tok in haystack_tokens)
+            token_coverage = matched_tokens / len(unique_query_tokens)
+
+            if len(query_tokens) >= 2 and normalized_phrase in haystack_norm:
+                phrase_bonus = 1.0
+            else:
+                id_score = (
+                    sum(1 for ident in identifiers if ident in haystack_raw) / len(identifiers)
+                    if identifiers
+                    else 0.0
+                )
+                bg_score = (
+                    sum(1 for bg in bigrams if bg in haystack_norm) / len(bigrams)
+                    if bigrams
+                    else 0.0
+                )
+                if identifiers and bigrams:
+                    phrase_bonus = max(id_score, 0.5 * id_score + 0.5 * bg_score)
+                elif identifiers:
+                    phrase_bonus = id_score
+                elif bigrams:
+                    phrase_bonus = bg_score
+                else:
+                    phrase_bonus = 1.0 if unique_query_tokens[0] in haystack_tokens else 0.0
+
+        score = 0.55 * norm_rrf + 0.25 * token_coverage + 0.20 * phrase_bonus
+        chunk.rerank_score = round(score, 5)
+        scored.append(chunk)
+
+    scored.sort(key=lambda c: (c.rerank_score or 0.0, c.rrf_score), reverse=True)
+    return scored[:top_k]
+
+
 async def hybrid_search(
     db: AsyncSession,
     *,
@@ -40,8 +106,11 @@ async def hybrid_search(
     role_scopes: list[str] | None = None,
     top_k: int = 5,
     candidate_pool: int = 20,
+    rerank: bool = True,
 ) -> list[RetrievedChunk]:
     """Hybrid pgvector + PostgreSQL FTS search with SQL-level tenant/RBAC & active-lifecycle filtering."""
+    if top_k <= 0:
+        return []
     scopes = role_scopes or ["default"]
     query_vec = embed_texts([query])[0]
     vec_literal = "[" + ",".join(f"{x:.6f}" for x in query_vec) + "]"
@@ -95,9 +164,10 @@ async def hybrid_search(
         by_id[r.chunk_id] = r
 
     fused = rrf_fuse([r.chunk_id for r in dense_rows], [r.chunk_id for r in sparse_rows])
-    ranked_ids = sorted(fused, key=lambda cid: fused[cid], reverse=True)[:top_k]
+    candidate_limit = max(top_k * 3, candidate_pool) if rerank else top_k
+    ranked_ids = sorted(fused, key=lambda cid: fused[cid], reverse=True)[:candidate_limit]
 
-    return [
+    candidates = [
         RetrievedChunk(
             chunk_id=cid,
             document_id=by_id[cid].document_id,
@@ -109,6 +179,9 @@ async def hybrid_search(
         )
         for cid in ranked_ids
     ]
+    if rerank:
+        return rerank_chunks(query, candidates, top_k=top_k)
+    return candidates[:top_k]
 
 
 def in_memory_hybrid_search(
@@ -117,8 +190,12 @@ def in_memory_hybrid_search(
     tenant_id: str = "default",
     role_scopes: list[str] | None = None,
     top_k: int = 5,
+    candidate_pool: int = 20,
+    rerank: bool = True,
 ) -> list[RetrievedChunk]:
     """In-memory BM25 + dense cosine + RRF hybrid retriever for CI golden-dataset evals."""
+    if top_k <= 0:
+        return []
     scopes = set(role_scopes or ["default"])
     filtered = [
         doc
@@ -153,9 +230,10 @@ def in_memory_hybrid_search(
 
     fused = rrf_fuse(dense_ranked, sparse_ranked)
     by_id = {d["chunk_id"]: d for d in filtered}
-    top_ids = sorted(fused, key=lambda cid: fused[cid], reverse=True)[:top_k]
+    candidate_limit = max(top_k * 3, candidate_pool) if rerank else top_k
+    top_ids = sorted(fused, key=lambda cid: fused[cid], reverse=True)[:candidate_limit]
 
-    return [
+    candidates = [
         RetrievedChunk(
             chunk_id=cid,
             document_id=by_id[cid].get("document_id", cid),
@@ -167,3 +245,6 @@ def in_memory_hybrid_search(
         )
         for cid in top_ids
     ]
+    if rerank:
+        return rerank_chunks(query, candidates, top_k=top_k)
+    return candidates[:top_k]

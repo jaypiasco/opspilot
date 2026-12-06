@@ -1,0 +1,164 @@
+{
+  "name": "OpsPilot - Google Drive KB Sync",
+  "nodes": [
+    {
+      "id": "gdrive-watch-kb",
+      "name": "Watch OpsPilot KB Folder",
+      "type": "n8n-nodes-base.googleDriveTrigger",
+      "typeVersion": 1,
+      "position": [0, 176],
+      "parameters": {
+        "pollTimes": {
+          "item": [{ "mode": "everyX", "value": 5, "unit": "minutes" }]
+        },
+        "authentication": "oAuth2",
+        "triggerOn": "specificFolder",
+        "folderToWatch": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1uaml0hXIjVKUdqzxwuGUrzTDAny8ve7_",
+          "cachedResultName": "OpsPilot Knowledge Base"
+        },
+        "event": "fileCreated"
+      }
+    },
+    {
+      "id": "gdrive-download-kb",
+      "name": "Download KB File",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [224, 176],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "authentication": "oAuth2",
+        "resource": "file",
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $(\"Watch OpsPilot KB Folder\").item.json.id }}"
+        },
+        "options": {
+          "googleFileConversion": {
+            "conversion": {
+              "docsToFormat": "text/plain"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "if-pdf",
+      "name": "If",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [448, 96],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false, "leftValue": "", "typeValidation": "strict", "version": 2 },
+          "conditions": [
+            {
+              "id": "check-pdf-mime",
+              "leftValue": "={{ $(\"Watch OpsPilot KB Folder\").item.json.mimeType || \"\" }}",
+              "rightValue": "application/pdf",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "extract-pdf",
+      "name": "Extract PDF Text",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [672, 0],
+      "parameters": {
+        "operation": "pdf"
+      }
+    },
+    {
+      "id": "extract-text",
+      "name": "Extract Plain Text",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [672, 192],
+      "parameters": {
+        "operation": "text",
+        "destinationKey": "text"
+      }
+    },
+    {
+      "id": "ingest-kb",
+      "name": "Ingest to OpsPilot KB",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [896, 96],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "https://opspilot-eight-xi.vercel.app/kb/ingest",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { \"tenant_id\": \"default\", \"doc_key\": \"gdrive-\" + $(\"Watch OpsPilot KB Folder\").item.json.id, \"title\": $(\"Watch OpsPilot KB Folder\").item.json.name || \"Untitled Drive Doc\", \"content\": $json.text || $json.data || \"\", \"doc_type\": \"runbook\", \"role_scope\": [\"default\"], \"source_uri\": \"https://drive.google.com/file/d/\" + $(\"Watch OpsPilot KB Folder\").item.json.id + \"/view\" } }}"
+      }
+    },
+    {
+      "id": "slack-kb-err",
+      "name": "Notify Slack KB Sync Error",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [1120, 176],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "resource": "message",
+        "operation": "post",
+        "select": "channel",
+        "channelId": { "__rl": true, "mode": "name", "value": "#general" },
+        "messageType": "text",
+        "text": "=OpsPilot Google Drive KB sync failed for {{ $(\"Watch OpsPilot KB Folder\").item.json.name || \"unknown file\" }}"
+      }
+    }
+  ],
+  "connections": {
+    "Watch OpsPilot KB Folder": {
+      "main": [[{"node": "Download KB File", "type": "main", "index": 0}]]
+    },
+    "Download KB File": {
+      "main": [
+        [{"node": "If", "type": "main", "index": 0}],
+        [{"node": "Notify Slack KB Sync Error", "type": "main", "index": 0}]
+      ]
+    },
+    "If": {
+      "main": [
+        [{"node": "Extract PDF Text", "type": "main", "index": 0}],
+        [{"node": "Extract Plain Text", "type": "main", "index": 0}]
+      ]
+    },
+    "Extract PDF Text": {
+      "main": [[{"node": "Ingest to OpsPilot KB", "type": "main", "index": 0}]]
+    },
+    "Extract Plain Text": {
+      "main": [[{"node": "Ingest to OpsPilot KB", "type": "main", "index": 0}]]
+    },
+    "Ingest to OpsPilot KB": {
+      "main": [
+        [],
+        [{"node": "Notify Slack KB Sync Error", "type": "main", "index": 0}]
+      ]
+    }
+  }
+}
