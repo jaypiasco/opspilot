@@ -176,7 +176,11 @@ async def ingest_slack(
         external_event_id=str(event_id),
         tenant_id=tenant_id,
         raw_text=event.get("text", ""),
-        metadata={"channel": event.get("channel"), "user": event.get("user")},
+        metadata={
+            "channel": event.get("channel"),
+            "user": event.get("user"),
+            "thread_ts": event.get("thread_ts") or event.get("ts"),
+        },
     )
 
 
@@ -202,7 +206,10 @@ async def ingest_telegram(
         external_event_id=str(update_id),
         tenant_id="default",
         raw_text=msg.get("text", ""),
-        metadata={"chat_id": msg.get("chat", {}).get("id")},
+        metadata={
+            "chat_id": msg.get("chat", {}).get("id"),
+            "message_id": msg.get("message_id"),
+        },
     )
 
 
