@@ -5,8 +5,8 @@
       "id": "wh-1",
       "name": "OpsPilot Ticket Webhook",
       "type": "n8n-nodes-base.webhook",
-      "typeVersion": 2,
-      "position": [240, 300],
+      "typeVersion": 2.2,
+      "position": [0, 96],
       "parameters": {
         "path": "opspilot-ticket-sync",
         "httpMethod": "POST",
@@ -18,15 +18,58 @@
       "name": "Create Jira Issue",
       "type": "n8n-nodes-base.jira",
       "typeVersion": 1,
-      "position": [500, 220],
+      "position": [224, 96],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
       "onError": "continueErrorOutput",
       "parameters": {
-        "resource": "issue",
-        "operation": "create",
-        "project": "={{ $json.body.project || 'OPS' }}",
-        "summary": "={{ $json.body.summary }}",
+        "project": { "__rl": true, "mode": "id", "value": "={{ $json.body?.project || $json.project || \"KAN\" }}" },
+        "issueType": { "__rl": true, "mode": "id", "value": "={{ $json.body?.issueType || $json.issueType || \"Task\" }}" },
+        "summary": "={{ $json.body?.summary || $json.summary || \"OpsPilot Triage Issue\" }}",
         "additionalFields": {
-          "description": "={{ $json.body.description }}"
+          "description": "={{ $json.body?.description || $json.description || \"\" }}"
+        }
+      }
+    },
+    {
+      "id": "if-email",
+      "name": "Has Customer Email?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [448, 0],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $('OpsPilot Ticket Webhook').item.json.body?.customer_email || $('OpsPilot Ticket Webhook').item.json.body?.email || '' }}",
+              "operator": { "type": "string", "operation": "notEmpty" },
+              "rightValue": ""
+            }
+          ],
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 }
+        },
+        "options": { "ignoreCase": true }
+      }
+    },
+    {
+      "id": "hubspot-contact",
+      "name": "Upsert HubSpot Contact",
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2.3,
+      "position": [672, -96],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "authentication": "appToken",
+        "resource": "contact",
+        "operation": "upsert",
+        "email": "={{ $('OpsPilot Ticket Webhook').item.json.body?.customer_email || $('OpsPilot Ticket Webhook').item.json.body?.email }}",
+        "additionalFields": {
+          "message": "={{ 'Jira Issue: ' + ($('Create Jira Issue').item.json.key || 'created') + ' — ' + ($('OpsPilot Ticket Webhook').item.json.body?.summary || '') }}"
         }
       }
     },
@@ -34,12 +77,19 @@
       "id": "slack-ok",
       "name": "Notify Slack Success",
       "type": "n8n-nodes-base.slack",
-      "typeVersion": 2.2,
-      "position": [780, 180],
+      "typeVersion": 2.7,
+      "position": [896, 0],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
       "parameters": {
-        "resource": "message",
-        "operation": "post",
-        "text": "OpsPilot created Jira ticket: {{ $json.key }}"
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{ $(\"OpsPilot Ticket Webhook\").item.json.body?.channel || \"#general\" }}"
+        },
+        "text": "=OpsPilot created Jira ticket: {{ $('Create Jira Issue').item.json.key }}"
       }
     },
     {
@@ -47,11 +97,13 @@
       "name": "DLQ Error Alert (Telegram)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
-      "position": [780, 380],
+      "position": [448, 192],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
       "parameters": {
-        "resource": "message",
-        "operation": "sendMessage",
-        "text": "DLQ ALERT: Jira sync failed for idempotency_key={{ $json.body.idempotency_key }}"
+        "chatId": "={{ $(\"OpsPilot Ticket Webhook\").item.json.body?.chat_id || \"\" }}",
+        "text": "=DLQ ALERT: Jira sync failed for idempotency_key={{ $(\"OpsPilot Ticket Webhook\").item.json.body?.idempotency_key || \"unknown\" }}"
       }
     }
   ],
@@ -61,8 +113,20 @@
     },
     "Create Jira Issue": {
       "main": [
-        [{"node": "Notify Slack Success", "type": "main", "index": 0}],
+        [{"node": "Has Customer Email?", "type": "main", "index": 0}],
         [{"node": "DLQ Error Alert (Telegram)", "type": "main", "index": 0}]
+      ]
+    },
+    "Has Customer Email?": {
+      "main": [
+        [{"node": "Upsert HubSpot Contact", "type": "main", "index": 0}],
+        [{"node": "Notify Slack Success", "type": "main", "index": 0}]
+      ]
+    },
+    "Upsert HubSpot Contact": {
+      "main": [
+        [{"node": "Notify Slack Success", "type": "main", "index": 0}],
+        [{"node": "Notify Slack Success", "type": "main", "index": 0}]
       ]
     }
   }
