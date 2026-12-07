@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.core.config import get_settings
 from packages.core.db import get_db, is_serverless
+from packages.rag.embeddings import get_embedding_cache_stats
 from services.api.app.security.auth import (
     OperatorPrincipal,
     create_operator_token,
@@ -233,6 +234,12 @@ async def list_hitl_queue(
     return {"items": [dict(r._mapping) for r in rows.fetchall()]}
 
 
+_HITL_WEBHOOK_PATHS = {
+    "create_issue_ticket": "/webhook/opspilot-ticket-sync",
+    "draft_cms_post": "/webhook/opspilot-cms-draft",
+}
+
+
 @admin_router.post("/hitl/{approval_id}/decision")
 async def decide_hitl(
     approval_id: str,
@@ -270,7 +277,8 @@ async def decide_hitl(
         raise HTTPException(status_code=404, detail="Pending HITL approval not found")
 
     execution_result: dict[str, Any] | None = None
-    if body.decision == "approved" and row.tool_name == "create_issue_ticket":
+    webhook_path = _HITL_WEBHOOK_PATHS.get(row.tool_name)
+    if body.decision == "approved" and webhook_path is not None:
         settings = get_settings()
         effective_payload = dict(row.edited_payload or row.original_payload or {})
         idem_key = f"hitl:{row.thread_id}"
@@ -279,7 +287,7 @@ async def decide_hitl(
             idem_key.encode("utf-8"),
             hashlib.sha256,
         ).hexdigest()
-        ticket_body = {
+        dispatch_body = {
             **effective_payload,
             "idempotency_key": idem_key,
             "hitl_approval_token": approval_token,
@@ -292,8 +300,8 @@ async def decide_hitl(
                     headers["X-OpsPilot-Secret"] = settings.n8n_webhook_secret
                 async with httpx.AsyncClient(timeout=15.0) as client:
                     resp = await client.post(
-                        f"{settings.n8n_base_url.rstrip('/')}/webhook/opspilot-ticket-sync",
-                        json=ticket_body,
+                        f"{settings.n8n_base_url.rstrip('/')}{webhook_path}",
+                        json=dispatch_body,
                         headers=headers,
                     )
                     execution_result = {
@@ -301,7 +309,7 @@ async def decide_hitl(
                         "http_status": resp.status_code,
                         "ok": resp.is_success,
                     }
-            except Exception as exc:
+            except httpx.HTTPError as exc:
                 execution_result = {"status": "dispatch_error", "error": str(exc)}
         else:
             execution_result = {"status": "queued_no_n8n_url", "idempotency_key": idem_key}
@@ -373,10 +381,13 @@ async def get_control_plane_metrics(
         )
     )
     budgets_res = await db.execute(text("SELECT * FROM tenant_budgets ORDER BY tenant_id"))
+    cache_stats = get_embedding_cache_stats()
     return {
         "events_by_status": {r.status: r.cnt for r in events_res.fetchall()},
         "shadow_summary": dict(shadow_res.fetchone()._mapping),
         "tenant_budgets": [dict(r._mapping) for r in budgets_res.fetchall()],
+        "cache_summary": cache_stats,
+        "cache_hit_rate": cache_stats["hit_rate"],
     }
 
 

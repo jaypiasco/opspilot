@@ -16,6 +16,7 @@ class Settings(BaseSettings):
 
     # Security & Auth
     opspilot_api_secret: str = "opspilot-dev-hmac-secret"
+    opspilot_secret: str = ""
     mcp_auth_token: str = "opspilot-mcp-rbac-token"
     control_plane_jwt_secret: str = "opspilot-jwt-secret"
     control_plane_admin_user: str = "admin"
@@ -56,6 +57,7 @@ class Settings(BaseSettings):
     slack_bot_token: str = ""
     telegram_bot_token: str = ""
     telegram_webhook_secret: str = ""
+    discord_webhook_secret: str = ""
     gmail_imap_host: str = "imap.gmail.com"
     gmail_imap_user: str = ""
     gmail_imap_app_password: str = ""
