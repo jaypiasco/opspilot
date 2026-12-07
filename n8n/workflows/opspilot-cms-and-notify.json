@@ -42,11 +42,32 @@
       }
     },
     {
+      "id": "hubspot-cms",
+      "name": "Create HubSpot CMS Draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [448, 0],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/cms/v3/blogs/posts",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ name: $('OpsPilot CMS Webhook').item.json.body?.title || $('OpsPilot CMS Webhook').item.json.title || 'OpsPilot Draft', postBody: $('OpsPilot CMS Webhook').item.json.body?.markdown_body || $('OpsPilot CMS Webhook').item.json.markdown_body || '', state: 'DRAFT', ...($('OpsPilot CMS Webhook').item.json.body?.content_group_id ? { contentGroupId: $('OpsPilot CMS Webhook').item.json.body.content_group_id } : {}) }) }}"
+      }
+    },
+    {
       "id": "slack-cms",
       "name": "Notify Slack CMS Draft",
       "type": "n8n-nodes-base.slack",
       "typeVersion": 2.7,
-      "position": [448, 0],
+      "position": [672, 0],
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 5000,
@@ -92,8 +113,14 @@
     },
     "Save Draft to Google Drive": {
       "main": [
-        [{"node": "Notify Slack CMS Draft", "type": "main", "index": 0}],
+        [{"node": "Create HubSpot CMS Draft", "type": "main", "index": 0}],
         [{"node": "Notify Slack CMS Error", "type": "main", "index": 0}]
+      ]
+    },
+    "Create HubSpot CMS Draft": {
+      "main": [
+        [{"node": "Notify Slack CMS Draft", "type": "main", "index": 0}],
+        [{"node": "Notify Slack CMS Draft", "type": "main", "index": 0}]
       ]
     }
   }
