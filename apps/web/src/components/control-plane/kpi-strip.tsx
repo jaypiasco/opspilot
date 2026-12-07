@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, Clock, DollarSign, ShieldAlert } from "lucide-react";
+import { Activity, Clock, Database, DollarSign, ShieldAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import type { ControlPlaneMetrics } from "@/lib/api";
@@ -22,10 +22,14 @@ export function KpiStrip({ metrics, pendingCount }: KpiStripProps) {
   const avgLatency = Math.round(metrics?.shadow_summary?.avg_primary_latency_ms ?? 0);
   const avgShadowLatency = Math.round(metrics?.shadow_summary?.avg_shadow_latency_ms ?? 0);
 
+  const hitRate = metrics?.cache_summary?.hit_rate ?? metrics?.cache_hit_rate ?? null;
+  const hits = metrics?.cache_summary?.hits ?? 0;
+  const totalRequests = metrics?.cache_summary?.total_requests ?? 0;
+
   return (
     <section
       aria-label="Key metrics"
-      className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
+      className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
     >
       <Card className="border-border bg-card shadow-none">
         <CardContent className="flex items-start justify-between p-4">
@@ -111,6 +115,25 @@ export function KpiStrip({ metrics, pendingCount }: KpiStripProps) {
           </div>
           <div className="flex h-8 w-8 items-center justify-center rounded-md bg-sky-50 text-sky-700">
             <Clock className="h-4 w-4" />
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card className="border-border bg-card shadow-none">
+        <CardContent className="flex items-start justify-between p-4">
+          <div className="space-y-1">
+            <p className="text-xs font-medium text-muted-foreground">Cache Hit Rate</p>
+            <div className="flex items-baseline gap-2">
+              <span className="text-2xl font-semibold tracking-tight tabular-nums text-foreground">
+                {hitRate != null ? `${(hitRate * 100).toFixed(1)}%` : "—"}
+              </span>
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {totalRequests > 0 ? `${hits} hits · ${totalRequests} lookups` : "no lookups"}
+              </span>
+            </div>
+          </div>
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-violet-50 text-violet-700">
+            <Database className="h-4 w-4" />
           </div>
         </CardContent>
       </Card>

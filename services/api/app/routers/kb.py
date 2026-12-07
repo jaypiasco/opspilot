@@ -1,13 +1,59 @@
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+import hmac
+
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from packages.core.db import get_db
+from packages.core.config import Settings, get_settings
+from packages.core.db import get_db, is_serverless
 from packages.rag.ingestor import extract_text_from_pdf, ingest_document
 from packages.rag.retriever import hybrid_search
 from services.api.app.security.auth import OperatorPrincipal, verify_operator_token
 
 router = APIRouter(prefix="/kb", tags=["knowledge-base"])
+
+_DEV_DEFAULT_API_SECRET = "opspilot-dev-hmac-secret"
+_kb_bearer = HTTPBearer(auto_error=False)
+
+
+def _resolve_kb_shared_secrets(settings: Settings) -> list[str]:
+    secrets: list[str] = []
+    if settings.opspilot_secret:
+        secrets.append(settings.opspilot_secret)
+        if (
+            settings.opspilot_api_secret
+            and settings.opspilot_api_secret != _DEV_DEFAULT_API_SECRET
+            and settings.opspilot_api_secret not in secrets
+        ):
+            secrets.append(settings.opspilot_api_secret)
+    elif is_serverless() and settings.opspilot_api_secret == _DEV_DEFAULT_API_SECRET:
+        return []
+    elif settings.opspilot_api_secret:
+        secrets.append(settings.opspilot_api_secret)
+    return secrets
+
+
+def verify_kb_ingest_auth(
+    x_opspilot_secret: str | None = Header(default=None, alias="X-OpsPilot-Secret"),
+    creds: HTTPAuthorizationCredentials | None = Depends(_kb_bearer),
+) -> OperatorPrincipal:
+    if x_opspilot_secret is not None:
+        secrets = _resolve_kb_shared_secrets(get_settings())
+        if not secrets or not any(
+            hmac.compare_digest(x_opspilot_secret, secret) for secret in secrets
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid X-OpsPilot-Secret",
+            )
+        return OperatorPrincipal(username="n8n-service", role="operator")
+    if creds is not None:
+        return verify_operator_token(creds)
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Missing operator JWT or X-OpsPilot-Secret",
+    )
 
 
 class KbIngestTextRequest(BaseModel):
@@ -31,7 +77,7 @@ class KbSearchRequest(BaseModel):
 async def ingest_text_doc(
     body: KbIngestTextRequest,
     db: AsyncSession = Depends(get_db),
-    _: OperatorPrincipal = Depends(verify_operator_token),
+    _: OperatorPrincipal = Depends(verify_kb_ingest_auth),
 ):
     res = await ingest_document(
         db,

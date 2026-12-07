@@ -5,8 +5,8 @@
       "id": "wh-cms",
       "name": "OpsPilot CMS Webhook",
       "type": "n8n-nodes-base.webhook",
-      "typeVersion": 2,
-      "position": [240, 300],
+      "typeVersion": 2.2,
+      "position": [0, 96],
       "parameters": {
         "path": "opspilot-cms-draft",
         "httpMethod": "POST",
@@ -14,37 +14,87 @@
       }
     },
     {
-      "id": "hs-1",
-      "name": "Sync HubSpot / CMS Draft",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [500, 300],
+      "id": "gdrive-cms",
+      "name": "Save Draft to Google Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [224, 96],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
       "onError": "continueErrorOutput",
       "parameters": {
-        "method": "POST",
-        "url": "https://api.hubapi.com/cms/v3/blogs/posts",
-        "sendBody": true
+        "authentication": "oAuth2",
+        "resource": "file",
+        "operation": "createFromText",
+        "name": "={{ ($(\"OpsPilot CMS Webhook\").item.json.body?.title || $(\"OpsPilot CMS Webhook\").item.json.title || \"OpsPilot Draft\") + \".md\" }}",
+        "content": "={{ $(\"OpsPilot CMS Webhook\").item.json.body?.markdown_body || $(\"OpsPilot CMS Webhook\").item.json.markdown_body || \"\" }}",
+        "driveId": { "__rl": true, "mode": "list", "value": "My Drive" },
+        "folderId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1RQzkEfRkFlRIGhoe7rWj78QChxHH3glS",
+          "cachedResultName": "OpsPilot CMS Drafts"
+        },
+        "options": {
+          "useContentAsIndexableText": true
+        }
       }
     },
     {
       "id": "slack-cms",
       "name": "Notify Slack CMS Draft",
       "type": "n8n-nodes-base.slack",
-      "typeVersion": 2.2,
-      "position": [780, 240],
+      "typeVersion": 2.7,
+      "position": [448, 0],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
       "parameters": {
         "resource": "message",
         "operation": "post",
-        "text": "New OpsPilot CMS draft ready for review: {{ $json.name }}"
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{ $(\"OpsPilot CMS Webhook\").item.json.body?.channel || \"#general\" }}"
+        },
+        "messageType": "text",
+        "text": "=New OpsPilot CMS draft saved to Google Drive: {{ $(\"Save Draft to Google Drive\").item.json.name || $(\"OpsPilot CMS Webhook\").item.json.body?.title || \"Untitled\" }} (https://drive.google.com/file/d/{{ $(\"Save Draft to Google Drive\").item.json.id }}/view)"
+      }
+    },
+    {
+      "id": "slack-cms-err",
+      "name": "Notify Slack CMS Error",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [448, 192],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "resource": "message",
+        "operation": "post",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{ $(\"OpsPilot CMS Webhook\").item.json.body?.channel || \"#general\" }}"
+        },
+        "messageType": "text",
+        "text": "=OpsPilot CMS sync failed for {{ $(\"OpsPilot CMS Webhook\").item.json.body?.title || \"Untitled\" }}"
       }
     }
   ],
   "connections": {
     "OpsPilot CMS Webhook": {
-      "main": [[{"node": "Sync HubSpot / CMS Draft", "type": "main", "index": 0}]]
+      "main": [[{"node": "Save Draft to Google Drive", "type": "main", "index": 0}]]
     },
-    "Sync HubSpot / CMS Draft": {
-      "main": [[{"node": "Notify Slack CMS Draft", "type": "main", "index": 0}], []]
+    "Save Draft to Google Drive": {
+      "main": [
+        [{"node": "Notify Slack CMS Draft", "type": "main", "index": 0}],
+        [{"node": "Notify Slack CMS Error", "type": "main", "index": 0}]
+      ]
     }
   }
 }

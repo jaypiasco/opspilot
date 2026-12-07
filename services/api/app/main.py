@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
+from packages.agents.graph import close_checkpointer, init_checkpointer_tables
 from packages.core.config import get_settings
 from packages.core.db import dispose_engine, get_engine, is_serverless
 from services.api.app.routers.admin import admin_router, auth_router, cron_router
@@ -29,6 +30,7 @@ _default_event_handler = default_event_handler
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    await init_checkpointer_tables()
     stop_event = asyncio.Event()
     worker_task = None
     if not _is_serverless():
@@ -41,6 +43,7 @@ async def lifespan(app: FastAPI):
             worker_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await worker_task
+        await close_checkpointer()
         await dispose_engine()
 
 

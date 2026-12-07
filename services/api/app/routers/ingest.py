@@ -213,6 +213,94 @@ async def ingest_telegram(
     )
 
 
+def _extract_discord_option_values(options: Any) -> list[str]:
+    """Iteratively extract scalar option values from Discord application command options."""
+    if not isinstance(options, list):
+        return []
+    values: list[str] = []
+    stack: list[Any] = list(reversed(options))
+    seen: set[int] = {id(options)}
+    while stack:
+        opt = stack.pop()
+        if not isinstance(opt, dict):
+            continue
+        opt_id = id(opt)
+        if opt_id in seen:
+            continue
+        seen.add(opt_id)
+        if "value" in opt and opt["value"] is not None:
+            values.append(str(opt["value"]))
+        nested = opt.get("options")
+        if isinstance(nested, list):
+            nested_id = id(nested)
+            if nested_id not in seen:
+                seen.add(nested_id)
+                stack.extend(reversed(nested))
+    return values
+
+
+@router.post("/discord", status_code=status.HTTP_202_ACCEPTED)
+async def ingest_discord(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    x_discord_secret: str | None = Header(default=None),
+    x_opspilot_secret: str | None = Header(default=None),
+):
+    settings = get_settings()
+    secret = getattr(settings, "discord_webhook_secret", "")
+    if secret:
+        provided = x_discord_secret if x_discord_secret is not None else x_opspilot_secret
+        if not provided or not hmac.compare_digest(secret, provided):
+            raise HTTPException(status_code=401, detail="Invalid Discord webhook secret")
+
+    raw_body = await request.body()
+    try:
+        payload = json.loads(raw_body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid JSON payload") from exc
+
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Invalid JSON payload")
+
+    if payload.get("type") == 1:
+        return JSONResponse(content={"type": 1}, status_code=200)
+
+    member = payload.get("member")
+    member_user = member.get("user") if isinstance(member, dict) else None
+    raw_user = payload.get("author") or member_user or payload.get("user") or {}
+    user = raw_user if isinstance(raw_user, dict) else {}
+    if user.get("bot") is True:
+        return {"accepted": True, "ignored": "bot_message"}
+
+    external_event_id = str(
+        payload.get("id") or payload.get("message_id") or payload.get("interaction_id") or "unknown"
+    )
+    tenant_id = str(payload.get("tenant_id") or payload.get("guild_id") or "default")
+
+    raw_text = payload.get("content") or payload.get("text") or ""
+    if not raw_text and payload.get("type") == 2:
+        data = payload.get("data")
+        options = data.get("options") if isinstance(data, dict) else []
+        extracted = _extract_discord_option_values(options or [])
+        raw_text = " ".join(extracted)
+
+    metadata = {
+        "channel_id": payload.get("channel_id"),
+        "guild_id": payload.get("guild_id"),
+        "author_id": user.get("id"),
+        "username": user.get("username"),
+        "message_id": payload.get("id") or payload.get("message_id"),
+    }
+    return await _enqueue_sanitized_signal(
+        db,
+        source="discord",
+        external_event_id=external_event_id,
+        tenant_id=tenant_id,
+        raw_text=str(raw_text),
+        metadata=metadata,
+    )
+
+
 @router.post("/email", status_code=status.HTTP_202_ACCEPTED)
 async def ingest_email(
     payload: EmailSignalPayload,

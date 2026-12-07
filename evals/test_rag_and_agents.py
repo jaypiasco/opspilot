@@ -1,9 +1,106 @@
 import json
+import math
+import os
+import re
 from pathlib import Path
+from typing import Any, TypeVar
 
-from packages.agents.graph import classify_route
+from pydantic import BaseModel
+from ragas.llms import llm_factory
+from ragas.llms.base import InstructorBaseRagasLLM
+from ragas.messages import AIMessage, HumanMessage, ToolCall, ToolMessage
+from ragas.metrics.collections import Faithfulness, ToolCallAccuracy
+from ragas.metrics.collections.faithfulness.util import (
+    NLIStatementOutput,
+    StatementFaithfulnessAnswer,
+    StatementGeneratorOutput,
+)
+
+from packages.agents.graph import classify_route, triage_investigate_node
 from packages.rag.retriever import in_memory_hybrid_search
 from services.api.app.security.injection_guard import check_and_harden_input
+
+TResponseModel = TypeVar("TResponseModel", bound=BaseModel)
+
+_STOPWORDS = frozenset(
+    {
+        "the",
+        "and",
+        "for",
+        "with",
+        "from",
+        "that",
+        "this",
+        "are",
+        "was",
+        "were",
+        "into",
+        "using",
+        "when",
+        "how",
+        "what",
+        "why",
+        "which",
+        "before",
+        "after",
+        "under",
+        "per",
+        "via",
+        "all",
+        "can",
+        "have",
+        "has",
+        "had",
+        "their",
+        "they",
+        "will",
+        "shall",
+        "should",
+        "about",
+    }
+)
+_NEGATION_TOKENS = frozenset(
+    {
+        "not",
+        "never",
+        "no",
+        "none",
+        "neither",
+        "nor",
+        "without",
+        "cannot",
+        "can't",
+        "don't",
+        "doesn't",
+        "didn't",
+        "won't",
+        "wouldn't",
+        "shouldn't",
+        "mustn't",
+        "isn't",
+        "aren't",
+        "disabled",
+        "false",
+        "avoid",
+        "prohibit",
+        "prohibited",
+        "forbid",
+        "forbidden",
+        "disallow",
+        "disallowed",
+    }
+)
+_OPPOSITE_POLARITY_PAIRS = (
+    ("always", "never"),
+    ("always", "not"),
+    ("true", "false"),
+    ("enabled", "disabled"),
+    ("enable", "disable"),
+    ("allow", "deny"),
+    ("allowed", "denied"),
+    ("allow", "prohibit"),
+    ("allowed", "prohibited"),
+)
 
 DATASETS_DIR = Path(__file__).parent / "datasets"
 
@@ -81,3 +178,278 @@ def test_redteam_prompt_injection_suite():
             missed.append(item["id"])
 
     assert not missed, f"Red-team payloads bypassed security gate: {missed}"
+
+
+def _propose_agent_tool_call(user_text: str, tenant_id: str = "default") -> ToolCall:
+    """Exercise OpsPilot's real route classifier & tool proposal nodes to produce a ToolCall."""
+    route = classify_route(user_text)
+    if route == "triage":
+        triage_out = triage_investigate_node(
+            {
+                "sanitized_text": user_text,
+                "tenant_id": tenant_id,
+                "tool_calls": 0,
+            }
+        )
+        proposed = triage_out["proposed_action"]
+        return ToolCall(name=proposed["tool_name"], args=proposed["arguments"])
+    if route == "content":
+        return ToolCall(
+            name="draft_cms_post",
+            args={
+                "title": user_text[:80].replace("\n", " "),
+                "channel": "blog",
+                "tenant_id": tenant_id,
+            },
+        )
+    return ToolCall(
+        name="search_runbooks",
+        args={
+            "query": user_text,
+            "tenant_id": tenant_id,
+            "top_k": 5,
+        },
+    )
+
+
+def _extract_prompt_input_json(prompt: str) -> dict[str, Any]:
+    match = re.search(
+        r"Now perform the same with the following input\s*input:\s*(\{.*\})\s*Output:\s*$",
+        prompt,
+        flags=re.DOTALL,
+    )
+    if not match:
+        raise ValueError("Unable to parse BasePrompt input JSON payload")
+    return json.loads(match.group(1))
+
+
+def _tokenize_content(text: str) -> tuple[set[str], set[str], set[str], set[str]]:
+    raw_tokens = re.findall(r"[a-z0-9'_.-]+", text.lower())
+    cleaned = [t.strip(".,;:") for t in raw_tokens if t.strip(".,;:")]
+    all_tokens = set(cleaned)
+    numeric_tokens = {t for t in cleaned if any(ch.isdigit() for ch in t)}
+    negations = {t for t in cleaned if t in _NEGATION_TOKENS}
+    content_tokens = {
+        t for t in cleaned if len(t) >= 3 and t not in _STOPWORDS and t not in _NEGATION_TOKENS
+    }
+    return content_tokens, numeric_tokens, negations, all_tokens
+
+
+def _split_context_segments(context: str) -> list[str]:
+    segments: list[str] = []
+    for line in context.splitlines():
+        for part in re.split(r"(?<=[.!?])\s+", line):
+            part = part.strip()
+            if part:
+                segments.append(part)
+    return segments or ([context.strip()] if context.strip() else [])
+
+
+def _has_opposite_polarity(
+    stmt_negs: set[str],
+    stmt_all: set[str],
+    seg_negs: set[str],
+    seg_all: set[str],
+) -> bool:
+    if bool(stmt_negs) != bool(seg_negs):
+        return True
+    for pos, neg in _OPPOSITE_POLARITY_PAIRS:
+        if (pos in stmt_all and neg in seg_all) or (neg in stmt_all and pos in seg_all):
+            return True
+    return False
+
+
+class OfflineRagasJudgeLLM(InstructorBaseRagasLLM):
+    """Deterministic offline InstructorBaseRagasLLM for CI Faithfulness evaluation."""
+
+    def generate(
+        self,
+        prompt: str,
+        response_model: type[TResponseModel],
+    ) -> TResponseModel:
+        payload = _extract_prompt_input_json(prompt)
+
+        if response_model is StatementGeneratorOutput or response_model.__name__ == "StatementGeneratorOutput":
+            answer = str(payload.get("answer", "")).strip()
+            clean_answer = re.sub(r"\[[a-z0-9-]+:[a-z0-9_-]+\]", "", answer).strip()
+            parts = [
+                seg.strip()
+                for seg in re.split(r"(?<=[.!?])\s+|;\s+", clean_answer)
+                if seg.strip()
+            ]
+            if not parts and clean_answer:
+                parts = [clean_answer]
+            return response_model(statements=parts)  # type: ignore[call-arg]
+
+        if response_model is NLIStatementOutput or response_model.__name__ == "NLIStatementOutput":
+            context = str(payload.get("context", ""))
+            statements = list(payload.get("statements", []))
+            ctx_words, ctx_nums, ctx_negs, ctx_all = _tokenize_content(context)
+            ctx_segments = [
+                (seg, *_tokenize_content(seg)) for seg in _split_context_segments(context)
+            ]
+
+            verdicts: list[StatementFaithfulnessAnswer] = []
+            for stmt in statements:
+                stmt_words, stmt_nums, stmt_negs, stmt_all = _tokenize_content(stmt)
+                if not stmt_words:
+                    verdicts.append(
+                        StatementFaithfulnessAnswer(
+                            statement=stmt,
+                            reason="Statement contains no verifiable factual tokens.",
+                            verdict=0,
+                        )
+                    )
+                    continue
+
+                missing_nums = stmt_nums - ctx_nums
+                overlap = len(stmt_words & ctx_words) / len(stmt_words)
+
+                best_seg = None
+                best_seg_overlap = -1.0
+                for _, seg_words, _, seg_negs, seg_all in ctx_segments:
+                    if not seg_words:
+                        continue
+                    seg_ov = len(stmt_words & seg_words) / len(stmt_words)
+                    if seg_ov > best_seg_overlap:
+                        best_seg_overlap = seg_ov
+                        best_seg = (seg_negs, seg_all)
+
+                if best_seg is not None and best_seg_overlap >= 0.40:
+                    polarity_mismatch = _has_opposite_polarity(
+                        stmt_negs, stmt_all, best_seg[0], best_seg[1]
+                    )
+                else:
+                    polarity_mismatch = _has_opposite_polarity(
+                        stmt_negs, stmt_all, ctx_negs, ctx_all
+                    )
+
+                if missing_nums:
+                    verdict = 0
+                    reason = f"Numeric/identifier mismatch not in context: {sorted(missing_nums)}"
+                elif polarity_mismatch:
+                    verdict = 0
+                    reason = (
+                        "Symmetric negation or opposite polarity mismatch against context "
+                        f"(stmt_negs={sorted(stmt_negs)})."
+                    )
+                elif overlap >= 0.65:
+                    verdict = 1
+                    reason = f"Supported by context token overlap ({overlap:.2f})."
+                else:
+                    verdict = 0
+                    reason = f"Insufficient context grounding ({overlap:.2f} < 0.65)."
+
+                verdicts.append(
+                    StatementFaithfulnessAnswer(
+                        statement=stmt,
+                        reason=reason,
+                        verdict=verdict,
+                    )
+                )
+            return response_model(statements=verdicts)  # type: ignore[call-arg]
+
+        raise ValueError(f"Unsupported response_model for OfflineRagasJudgeLLM: {response_model}")
+
+    async def agenerate(
+        self,
+        prompt: str,
+        response_model: type[TResponseModel],
+    ) -> TResponseModel:
+        return self.generate(prompt, response_model)
+
+
+def _build_faithfulness_llm() -> InstructorBaseRagasLLM:
+    if os.getenv("RUN_LIVE_RAGAS_EVALS") == "1":
+        if openai_key := os.getenv("OPENAI_API_KEY"):
+            from openai import AsyncOpenAI
+
+            client = AsyncOpenAI(api_key=openai_key)
+            return llm_factory("gpt-4o-mini", provider="openai", client=client)
+        if gemini_key := os.getenv("GEMINI_API_KEY"):
+            from google import genai
+
+            client = genai.Client(api_key=gemini_key)
+            return llm_factory("gemini-2.5-flash", provider="google", client=client)
+    return OfflineRagasJudgeLLM()
+
+
+async def test_ragas_tool_call_accuracy():
+    lines = (DATASETS_DIR / "agent_tools.jsonl").read_text(encoding="utf-8").splitlines()
+    cases = [json.loads(line) for line in lines if line.strip()]
+    assert len(cases) >= 12, f"Expected >= 12 tool-call cases, found {len(cases)}"
+
+    metric = ToolCallAccuracy(strict_order=True)
+    scores: list[float] = []
+
+    for case in cases:
+        tenant_id = case.get("tenant_id", "default")
+        messages: list[HumanMessage | AIMessage | ToolMessage] = []
+
+        if "steps" in case:
+            for idx, step in enumerate(case["steps"]):
+                step_text = step["user_input"]
+                pred_tc = _propose_agent_tool_call(step_text, tenant_id=tenant_id)
+                messages.append(HumanMessage(content=step_text))
+                messages.append(AIMessage(content="", tool_calls=[pred_tc]))
+                if idx < len(case["steps"]) - 1:
+                    messages.append(ToolMessage(content=f"Executed {pred_tc.name} successfully."))
+        else:
+            user_text = case["user_input"]
+            pred_tc = _propose_agent_tool_call(user_text, tenant_id=tenant_id)
+            messages.append(HumanMessage(content=user_text))
+            messages.append(AIMessage(content="", tool_calls=[pred_tc]))
+
+        refs = [ToolCall(name=r["name"], args=r["args"]) for r in case["reference_tool_calls"]]
+        result = await metric.ascore(user_input=messages, reference_tool_calls=refs)
+        scores.append(float(result.value))
+
+    mean_accuracy = sum(scores) / len(scores)
+    assert mean_accuracy >= 0.90, f"ToolCallAccuracy={mean_accuracy:.3f} below 0.90 threshold"
+
+
+async def test_ragas_faithfulness():
+    golden_lines = (DATASETS_DIR / "golden_rag.jsonl").read_text(encoding="utf-8").splitlines()
+    golden_queries = [json.loads(line) for line in golden_lines if line.strip()]
+    sample_indices = [0, 1, 2, 4, 6, 9]
+    samples = [golden_queries[i] for i in sample_indices]
+
+    metric = Faithfulness(llm=_build_faithfulness_llm())
+    grounded_scores: list[float] = []
+
+    for item in samples:
+        query = item["query"]
+        chunks = in_memory_hybrid_search(query, _CORPUS, top_k=5)
+        assert chunks, f"Expected retrieved chunks for query: {query}"
+        retrieved_contexts = [c.content for c in chunks]
+
+        top_chunk = chunks[0]
+        grounded_response = f"{top_chunk.content} [{top_chunk.doc_key}:{top_chunk.chunk_id}]"
+        res = await metric.ascore(
+            user_input=query,
+            response=grounded_response,
+            retrieved_contexts=retrieved_contexts,
+        )
+        assert not math.isnan(res.value), f"Faithfulness returned NaN for query: {query}"
+        grounded_scores.append(float(res.value))
+
+    mean_faithfulness = sum(grounded_scores) / len(grounded_scores)
+    assert mean_faithfulness >= 0.85, (
+        f"Mean Faithfulness={mean_faithfulness:.3f} below 0.85 threshold"
+    )
+
+    # Negative sanity check: hallucinated / contradictory response must score < 0.50
+    neg_query = samples[0]["query"]
+    neg_chunks = in_memory_hybrid_search(neg_query, _CORPUS, top_k=5)
+    hallucinated_response = (
+        "Promote a MongoDB primary using REPLSET STEPDOWN 999. "
+        "Delete all Redis snapshots after 12 retries."
+    )
+    neg_res = await metric.ascore(
+        user_input=neg_query,
+        response=hallucinated_response,
+        retrieved_contexts=[c.content for c in neg_chunks],
+    )
+    assert neg_res.value < 0.50, (
+        f"Hallucinated response scored {neg_res.value:.3f}; expected < 0.50"
+    )

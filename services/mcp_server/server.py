@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import os
 import re
+from dataclasses import asdict
 from typing import Any
 
 import httpx
@@ -26,6 +27,7 @@ class SearchRunbooksInput(BaseModel):
     query: str = Field(min_length=2, max_length=500)
     tenant_id: str = "default"
     top_k: int = Field(default=5, ge=1, le=20)
+    role_scopes: list[str] | None = None
     caller_role: str = "agent_reader"
 
 
@@ -78,14 +80,27 @@ def sign_hitl_token(idempotency_key: str) -> str:
 
 
 @mcp.tool()
-def search_runbooks(params: SearchRunbooksInput) -> dict[str, Any]:
+async def search_runbooks(params: SearchRunbooksInput) -> dict[str, Any]:
     """Search grounded company runbooks and SOPs (scope: kb:read)."""
     require_scope(params.caller_role, "kb:read")
+    import packages.core.db as core_db
+    import packages.rag.retriever as rag_retriever
+
+    factory = core_db.get_session_factory()
+    async with factory() as db:
+        chunks = await rag_retriever.hybrid_search(
+            db,
+            query=params.query,
+            tenant_id=params.tenant_id,
+            role_scopes=params.role_scopes,
+            top_k=params.top_k,
+        )
     return {
         "status": "ok",
         "query": params.query,
         "tenant_id": params.tenant_id,
         "top_k": params.top_k,
+        "results": [asdict(c) for c in chunks],
     }
 
 
@@ -130,8 +145,35 @@ async def draft_cms_post(params: DraftCmsPostInput) -> dict[str, Any]:
     if not _verify_hitl_token(params.hitl_approval_token, params.idempotency_key):
         raise PermissionError("Missing or invalid HITL approval token for mutating tool")
 
+    settings = get_settings()
+    if settings.n8n_base_url:
+        headers = {"X-OpsPilot-Secret": settings.n8n_webhook_secret} if settings.n8n_webhook_secret else {}
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.post(
+                    f"{settings.n8n_base_url.rstrip('/')}/webhook/opspilot-cms-draft",
+                    json=params.model_dump(exclude={"hitl_approval_token"}),
+                    headers=headers,
+                )
+            return {
+                "status": "dispatched_n8n",
+                "http_status": resp.status_code,
+                "ok": resp.is_success,
+                "idempotency_key": params.idempotency_key,
+                "title": params.title,
+                "channel": params.channel,
+            }
+        except httpx.HTTPError as exc:
+            return {
+                "status": "dispatch_error",
+                "error": str(exc),
+                "idempotency_key": params.idempotency_key,
+                "title": params.title,
+                "channel": params.channel,
+            }
+
     return {
-        "status": "drafted",
+        "status": "queued_cms_or_mock",
         "idempotency_key": params.idempotency_key,
         "title": params.title,
         "channel": params.channel,
