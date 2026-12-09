@@ -1,0 +1,188 @@
+name: Deploy to AWS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: aws-production-deploy
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-southeast-1
+  ECS_CLUSTER: opspilot-prod
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials with OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Read infrastructure outputs
+        id: infra
+        run: |
+          set -euo pipefail
+          OUTPUTS="$(aws cloudformation describe-stacks --stack-name OpsPilotStack --query 'Stacks[0].Outputs' --output json)"
+          output_value() {
+            jq -r --arg key "$1" '.[] | select(.OutputKey == $key) | .OutputValue' <<< "$OUTPUTS"
+          }
+          echo "api_repository=$(output_value EcrApiRepositoryUri)" >> "$GITHUB_OUTPUT"
+          echo "mcp_repository=$(output_value EcrMcpRepositoryUri)" >> "$GITHUB_OUTPUT"
+          echo "web_repository=$(output_value EcrWebRepositoryUri)" >> "$GITHUB_OUTPUT"
+          echo "api_url=$(output_value ApiUrl)" >> "$GITHUB_OUTPUT"
+          echo "web_url=$(output_value WebUrl)" >> "$GITHUB_OUTPUT"
+          echo "cognito_domain=$(output_value CognitoDomain)" >> "$GITHUB_OUTPUT"
+          echo "cognito_region=$(output_value CognitoRegion)" >> "$GITHUB_OUTPUT"
+          echo "cognito_client=$(output_value CognitoAppClientId)" >> "$GITHUB_OUTPUT"
+          echo "cognito_callback=$(output_value CognitoRedirectUri)" >> "$GITHUB_OUTPUT"
+          echo "cognito_logout=$(output_value CognitoLogoutUri)" >> "$GITHUB_OUTPUT"
+          echo "migration_task=$(output_value MigrationTaskDefinitionArn)" >> "$GITHUB_OUTPUT"
+          echo "private_subnets=$(output_value ApiPrivateSubnets)" >> "$GITHUB_OUTPUT"
+          echo "migration_security_group=$(output_value MigrationSecurityGroupId)" >> "$GITHUB_OUTPUT"
+          image_exists() {
+            local repository_name="${1##*/}"
+            if aws ecr describe-images \
+              --repository-name "$repository_name" \
+              --image-ids "imageTag=${GITHUB_SHA}" >/dev/null 2>&1; then
+              echo true
+            else
+              echo false
+            fi
+          }
+          echo "api_image_exists=$(image_exists "$(output_value EcrApiRepositoryUri)")" >> "$GITHUB_OUTPUT"
+          echo "mcp_image_exists=$(image_exists "$(output_value EcrMcpRepositoryUri)")" >> "$GITHUB_OUTPUT"
+          echo "web_image_exists=$(image_exists "$(output_value EcrWebRepositoryUri)")" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to Amazon ECR
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push API image
+        if: steps.infra.outputs.api_image_exists != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.api
+          push: true
+          tags: ${{ steps.infra.outputs.api_repository }}:${{ github.sha }}
+
+      - name: Build and push MCP image
+        if: steps.infra.outputs.mcp_image_exists != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.mcp
+          push: true
+          tags: ${{ steps.infra.outputs.mcp_repository }}:${{ github.sha }}
+
+      - name: Build and push web image
+        if: steps.infra.outputs.web_image_exists != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.web
+          push: true
+          tags: ${{ steps.infra.outputs.web_repository }}:${{ github.sha }}
+          build-args: |
+            NEXT_PUBLIC_API_BASE_URL=/
+            NEXT_PUBLIC_COGNITO_DOMAIN=${{ steps.infra.outputs.cognito_domain }}
+            NEXT_PUBLIC_COGNITO_CLIENT_ID=${{ steps.infra.outputs.cognito_client }}
+            NEXT_PUBLIC_COGNITO_REDIRECT_URI=${{ steps.infra.outputs.cognito_callback }}
+            NEXT_PUBLIC_COGNITO_LOGOUT_URI=${{ steps.infra.outputs.cognito_logout }}
+
+      - name: Register immutable task definitions
+        id: task-definitions
+        env:
+          API_REPOSITORY: ${{ steps.infra.outputs.api_repository }}
+          MCP_REPOSITORY: ${{ steps.infra.outputs.mcp_repository }}
+          WEB_REPOSITORY: ${{ steps.infra.outputs.web_repository }}
+        run: |
+          set -euo pipefail
+          register_task_definition() {
+            local family="$1"
+            local container="$2"
+            local image="$3"
+            local definition_file="${family}-task-definition.json"
+            aws ecs describe-task-definition \
+              --task-definition "$family" \
+              --query taskDefinition \
+              --output json |
+              jq --arg name "$container" --arg image "$image" '
+                del(.taskDefinitionArn, .revision, .status, .requiresAttributes,
+                    .compatibilities, .registeredAt, .registeredBy, .deregisteredAt)
+                | .containerDefinitions |= map(if .name == $name then .image = $image else . end)
+              ' > "$definition_file"
+            aws ecs register-task-definition \
+              --cli-input-json "file://${definition_file}" \
+              --query taskDefinition.taskDefinitionArn \
+              --output text
+          }
+          echo "api=$(register_task_definition opspilot-api api "${API_REPOSITORY}:${GITHUB_SHA}")" >> "$GITHUB_OUTPUT"
+          echo "worker=$(register_task_definition opspilot-worker worker "${API_REPOSITORY}:${GITHUB_SHA}")" >> "$GITHUB_OUTPUT"
+          echo "mcp=$(register_task_definition opspilot-mcp mcp "${MCP_REPOSITORY}:${GITHUB_SHA}")" >> "$GITHUB_OUTPUT"
+          echo "web=$(register_task_definition opspilot-web web "${WEB_REPOSITORY}:${GITHUB_SHA}")" >> "$GITHUB_OUTPUT"
+          echo "migration=$(register_task_definition opspilot-migration migration "${API_REPOSITORY}:${GITHUB_SHA}")" >> "$GITHUB_OUTPUT"
+
+      - name: Run database migration
+        env:
+          MIGRATION_TASK_DEFINITION: ${{ steps.task-definitions.outputs.migration }}
+          PRIVATE_SUBNETS: ${{ steps.infra.outputs.private_subnets }}
+          MIGRATION_SECURITY_GROUP: ${{ steps.infra.outputs.migration_security_group }}
+        run: |
+          set -euo pipefail
+          NETWORK_CONFIGURATION="$(jq -cn \
+            --arg subnets "$PRIVATE_SUBNETS" \
+            --arg securityGroup "$MIGRATION_SECURITY_GROUP" \
+            '{awsvpcConfiguration:{subnets:($subnets|split(",")),securityGroups:[$securityGroup],assignPublicIp:"DISABLED"}}')"
+          TASK_ARN="$(aws ecs run-task \
+            --cluster "$ECS_CLUSTER" \
+            --task-definition "$MIGRATION_TASK_DEFINITION" \
+            --launch-type FARGATE \
+            --network-configuration "$NETWORK_CONFIGURATION" \
+            --query 'tasks[0].taskArn' \
+            --output text)"
+          if [[ -z "$TASK_ARN" || "$TASK_ARN" == "None" ]]; then
+            echo "ECS did not start the one-off migration task." >&2
+            exit 1
+          fi
+          aws ecs wait tasks-stopped --cluster "$ECS_CLUSTER" --tasks "$TASK_ARN"
+          EXIT_CODE="$(aws ecs describe-tasks \
+            --cluster "$ECS_CLUSTER" \
+            --tasks "$TASK_ARN" \
+            --query "tasks[0].containers[?name=='migration'].exitCode | [0]" \
+            --output text)"
+          if [[ "$EXIT_CODE" != "0" ]]; then
+            echo "Database migration task failed with exit code: $EXIT_CODE" >&2
+            exit 1
+          fi
+
+      - name: Roll out all ECS services
+        env:
+          API_TASK_DEFINITION: ${{ steps.task-definitions.outputs.api }}
+          WORKER_TASK_DEFINITION: ${{ steps.task-definitions.outputs.worker }}
+          MCP_TASK_DEFINITION: ${{ steps.task-definitions.outputs.mcp }}
+          WEB_TASK_DEFINITION: ${{ steps.task-definitions.outputs.web }}
+        run: |
+          set -euo pipefail
+          aws ecs update-service --cluster "$ECS_CLUSTER" --service opspilot-api \
+            --task-definition "$API_TASK_DEFINITION" --desired-count 1
+          aws ecs update-service --cluster "$ECS_CLUSTER" --service opspilot-worker \
+            --task-definition "$WORKER_TASK_DEFINITION" --desired-count 1
+          aws ecs update-service --cluster "$ECS_CLUSTER" --service opspilot-mcp \
+            --task-definition "$MCP_TASK_DEFINITION" --desired-count 1
+          aws ecs update-service --cluster "$ECS_CLUSTER" --service opspilot-web \
+            --task-definition "$WEB_TASK_DEFINITION" --desired-count 1
+          aws ecs wait services-stable --cluster "$ECS_CLUSTER" \
+            --services opspilot-api opspilot-worker opspilot-mcp opspilot-web

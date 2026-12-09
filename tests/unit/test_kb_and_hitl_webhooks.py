@@ -90,7 +90,7 @@ def test_settings_preserves_existing_and_adds_optional_fields(monkeypatch):
         opspilot_secret="kb-override-secret",
         discord_webhook_secret="discord-sec-123",
     )
-    assert s.opspilot_api_secret == "opspilot-dev-hmac-secret"
+    assert s.opspilot_api_secret == ""
     assert s.opspilot_secret == "kb-override-secret"
     assert s.discord_webhook_secret == "discord-sec-123"
 
@@ -102,9 +102,9 @@ def test_resolve_kb_shared_secrets_precedence_and_serverless(monkeypatch):
     monkeypatch.delenv("OPSPILOT_API_SECRET", raising=False)
     monkeypatch.delenv("OPSPILOT_SECRET", raising=False)
 
-    # Non-serverless with default dev secret -> allowed when OPSPILOT_SECRET is unset
+    # No implicit development credential is available by default.
     s_dev = Settings(_env_file=None)
-    assert kb_router_mod._resolve_kb_shared_secrets(s_dev) == ["opspilot-dev-hmac-secret"]
+    assert kb_router_mod._resolve_kb_shared_secrets(s_dev) == []
 
     # OPSPILOT_SECRET overrides dev default
     s_override = Settings(_env_file=None, opspilot_secret="prod-kb-secret")
@@ -121,7 +121,7 @@ def test_resolve_kb_shared_secrets_precedence_and_serverless(monkeypatch):
         "custom-api-secret",
     ]
 
-    # Serverless rejects dev default when OPSPILOT_SECRET is empty
+    # Serverless remains unauthenticated when no explicit secret is configured.
     monkeypatch.setenv("VERCEL", "1")
     assert kb_router_mod._resolve_kb_shared_secrets(s_dev) == []
     assert kb_router_mod._resolve_kb_shared_secrets(s_override) == ["prod-kb-secret"]
@@ -235,6 +235,7 @@ async def test_kb_ingest_invalid_secret_does_not_fall_through_to_bearer(
     test_settings = Settings(
         _env_file=None,
         opspilot_secret="real-secret",
+        enable_local_operator_auth=True,
         control_plane_jwt_secret="jwt-test-secret-0123456789abcdef0123456789",
     )
     monkeypatch.setattr(kb_router_mod, "get_settings", lambda: test_settings)
@@ -263,6 +264,7 @@ async def test_kb_ingest_accepts_operator_jwt_and_rejects_missing_auth(
     test_settings = Settings(
         _env_file=None,
         opspilot_secret="real-secret",
+        enable_local_operator_auth=True,
         control_plane_jwt_secret="jwt-test-secret-0123456789abcdef0123456789",
     )
     monkeypatch.setattr(kb_router_mod, "get_settings", lambda: test_settings)
@@ -373,6 +375,7 @@ async def test_decide_hitl_dispatches_n8n_webhook_for_cms_and_ticket(
         opspilot_api_secret="hmac-signing-secret",
         n8n_base_url="https://n8n.internal.example/",
         n8n_webhook_secret="n8n-wh-secret",
+        enable_local_operator_auth=True,
         control_plane_jwt_secret="jwt-test-secret-0123456789abcdef0123456789",
     )
     monkeypatch.setattr(admin_router_mod, "get_settings", lambda: test_settings)
@@ -460,6 +463,7 @@ async def test_decide_hitl_draft_cms_post_without_n8n_url_and_http_error(
         _env_file=None,
         opspilot_api_secret="hmac-signing-secret",
         n8n_base_url="",
+        enable_local_operator_auth=True,
         control_plane_jwt_secret="jwt-test-secret-0123456789abcdef0123456789",
     )
     monkeypatch.setattr(admin_router_mod, "get_settings", lambda: no_n8n_settings)
@@ -487,6 +491,7 @@ async def test_decide_hitl_draft_cms_post_without_n8n_url_and_http_error(
         _env_file=None,
         opspilot_api_secret="hmac-signing-secret",
         n8n_base_url="https://n8n.internal.example",
+        enable_local_operator_auth=True,
         control_plane_jwt_secret="jwt-test-secret-0123456789abcdef0123456789",
     )
     monkeypatch.setattr(admin_router_mod, "get_settings", lambda: with_n8n_settings)

@@ -1,0 +1,27 @@
+FROM python:3.11-slim AS builder
+
+WORKDIR /build
+COPY pyproject.toml README.md ./
+COPY packages ./packages
+COPY services ./services
+RUN pip wheel --no-cache-dir --wheel-dir=/wheels .
+
+FROM python:3.11-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+WORKDIR /app
+RUN groupadd --system --gid 10001 opspilot \
+    && useradd --system --uid 10001 --gid opspilot --home-dir /app opspilot
+COPY --from=builder /wheels /wheels
+RUN pip install --no-cache-dir --no-index --find-links=/wheels opspilot \
+    && pip install --no-cache-dir https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl \
+    && python -c "import spacy; spacy.load('en_core_web_lg')" \
+    && rm -rf /wheels
+COPY --chown=opspilot:opspilot alembic.ini ./alembic.ini
+COPY --chown=opspilot:opspilot alembic ./alembic
+USER opspilot
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD ["python", "-c", "import os; os.kill(1, 0)"]
+CMD ["uvicorn", "services.api.app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
