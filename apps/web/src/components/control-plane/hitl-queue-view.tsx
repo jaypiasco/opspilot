@@ -57,6 +57,45 @@ interface HitlQueueViewProps {
 
 type StatusFilter = "pending" | "approved" | "rejected" | "all";
 
+function stripUntrustedSignalTags(value: string): string {
+  return value
+    .replace(/<\/?untrusted_signal[^>]*>/gi, "")
+    .replace(/\r\n/g, "\n")
+    .trim();
+}
+
+function normalizeToolPayload(
+  payload: Record<string, unknown>
+): Record<string, unknown> {
+  const normalized: Record<string, unknown> = { ...payload };
+
+  if (typeof normalized.summary === "string") {
+    normalized.summary = stripUntrustedSignalTags(normalized.summary);
+  }
+
+  if (typeof normalized.description === "string") {
+    normalized.description = stripUntrustedSignalTags(normalized.description);
+  }
+
+  if (!normalized.issue_type && normalized.project) {
+    normalized.issue_type = "Incident";
+  }
+
+  if (!normalized.customer_email) {
+    const candidate =
+      typeof normalized.reporter_email === "string"
+        ? normalized.reporter_email
+        : typeof normalized.email === "string"
+          ? normalized.email
+          : null;
+    if (candidate) {
+      normalized.customer_email = candidate;
+    }
+  }
+
+  return normalized;
+}
+
 function statusBadge(status: string) {
   switch (status) {
     case "pending":
@@ -154,7 +193,8 @@ export function HitlQueueView({ items, onDecision }: HitlQueueViewProps) {
   }, [filteredItems, selectedId]);
 
   async function handleCopyPayload(item: HitlItem) {
-    const payload = item.edited_payload ?? item.original_payload;
+    const payload =
+      item.edited_payload ?? normalizeToolPayload(item.original_payload);
     try {
       await navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
       setCopiedId(item.id);
@@ -178,7 +218,13 @@ export function HitlQueueView({ items, onDecision }: HitlQueueViewProps) {
 
   function openEditDialog(item: HitlItem) {
     setEditItem(item);
-    setEditJson(JSON.stringify(item.edited_payload ?? item.original_payload, null, 2));
+    setEditJson(
+      JSON.stringify(
+        item.edited_payload ?? normalizeToolPayload(item.original_payload),
+        null,
+        2
+      )
+    );
     setEditReason("");
     setJsonError("");
   }
@@ -449,7 +495,8 @@ export function HitlQueueView({ items, onDecision }: HitlQueueViewProps) {
                   <ScrollArea className="max-h-72 rounded-md border border-border bg-slate-50">
                     <pre className="p-3 font-mono text-xs leading-relaxed text-slate-800">
                       {JSON.stringify(
-                        selectedItem.edited_payload ?? selectedItem.original_payload,
+                        selectedItem.edited_payload ??
+                          normalizeToolPayload(selectedItem.original_payload),
                         null,
                         2
                       )}
