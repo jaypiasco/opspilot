@@ -1,18 +1,25 @@
+import asyncio
 import logging
+import threading
 import time
 from dataclasses import dataclass
+from typing import Any
 
 from google import genai
 from google.genai import types
+from sqlalchemy import text
 
 from packages.core.config import get_settings
+from packages.core.db import get_session_factory
 
 logger = logging.getLogger("opspilot.llm_router")
+_background_tasks: set[asyncio.Task[Any]] = set()
 
 # Approximate per-1M token pricing (USD)
 _MODEL_PRICING_PER_1M: dict[str, tuple[float, float]] = {
     "gemini-3.5-flash-lite": (0.10, 0.40),
     "gemini-3.8-flash": (0.15, 0.60),
+    "gemini-4-hydrogen": (0.15, 0.60),
     "gemini-2.5-flash": (0.15, 0.60),
     "gemini-2.5-pro": (1.25, 10.00),
     "gpt-4o-mini": (0.15, 0.60),
@@ -61,11 +68,132 @@ def _call_gemini(model: str, system_prompt: str, user_prompt: str) -> LLMRespons
     )
 
 
+async def _run_shadow_eval(
+    *,
+    system_prompt: str,
+    user_prompt: str,
+    primary_resp: LLMResponse,
+    shadow_model: str,
+    thread_id: str,
+    tenant_id: str,
+    workflow: str,
+) -> None:
+    """Execute shadow_model asynchronously and persist comparison to shadow_eval_runs."""
+    settings = get_settings()
+    if not settings.gemini_api_key:
+        shadow_resp = LLMResponse(
+            text=f"[offline-mock:{shadow_model}] Processed request safely.",
+            model=shadow_model,
+            latency_ms=1,
+            input_tokens=len(user_prompt.split()),
+            output_tokens=6,
+            cost_usd=0.0,
+        )
+    else:
+        try:
+            shadow_resp = await asyncio.to_thread(
+                _call_gemini, shadow_model, system_prompt, user_prompt
+            )
+        except Exception as exc:
+            logger.warning("Shadow model %s failed: %s", shadow_model, exc)
+            shadow_resp = LLMResponse(
+                text=f"[shadow-error] {exc}",
+                model=shadow_model,
+                latency_ms=0,
+                input_tokens=0,
+                output_tokens=0,
+                cost_usd=0.0,
+            )
+
+    try:
+        session_factory = get_session_factory()
+        async with session_factory() as session:
+            await session.execute(
+                text(
+                    """
+                    INSERT INTO shadow_eval_runs (
+                        thread_id, tenant_id, workflow,
+                        primary_model, shadow_model,
+                        primary_output, shadow_output,
+                        primary_latency_ms, shadow_latency_ms,
+                        primary_tokens, shadow_tokens,
+                        primary_cost_usd, shadow_cost_usd
+                    ) VALUES (
+                        :thread_id, :tenant_id, :workflow,
+                        :primary_model, :shadow_model,
+                        :primary_output, :shadow_output,
+                        :primary_latency_ms, :shadow_latency_ms,
+                        :primary_tokens, :shadow_tokens,
+                        :primary_cost_usd, :shadow_cost_usd
+                    )
+                    """
+                ),
+                {
+                    "thread_id": thread_id,
+                    "tenant_id": tenant_id,
+                    "workflow": workflow,
+                    "primary_model": primary_resp.model,
+                    "shadow_model": shadow_resp.model,
+                    "primary_output": primary_resp.text,
+                    "shadow_output": shadow_resp.text,
+                    "primary_latency_ms": primary_resp.latency_ms,
+                    "shadow_latency_ms": shadow_resp.latency_ms,
+                    "primary_tokens": primary_resp.input_tokens + primary_resp.output_tokens,
+                    "shadow_tokens": shadow_resp.input_tokens + shadow_resp.output_tokens,
+                    "primary_cost_usd": primary_resp.cost_usd,
+                    "shadow_cost_usd": shadow_resp.cost_usd,
+                },
+            )
+            await session.commit()
+    except Exception as exc:
+        logger.warning("Failed to persist shadow_eval_runs row: %s", exc)
+
+
+async def flush_shadow_tasks() -> None:
+    """Await any pending background shadow-eval tasks (useful before serverless exit)."""
+    if _background_tasks:
+        await asyncio.gather(*list(_background_tasks), return_exceptions=True)
+
+
+def _schedule_shadow_eval(
+    *,
+    system_prompt: str,
+    user_prompt: str,
+    primary_resp: LLMResponse,
+    shadow_model: str,
+    thread_id: str,
+    tenant_id: str,
+    workflow: str,
+) -> None:
+    """Schedule shadow evaluation without blocking the primary response."""
+    coro = _run_shadow_eval(
+        system_prompt=system_prompt,
+        user_prompt=user_prompt,
+        primary_resp=primary_resp,
+        shadow_model=shadow_model,
+        thread_id=thread_id,
+        tenant_id=tenant_id,
+        workflow=workflow,
+    )
+    try:
+        loop = asyncio.get_running_loop()
+        task = loop.create_task(coro)
+        _background_tasks.add(task)
+        task.add_done_callback(_background_tasks.discard)
+    except RuntimeError:
+        threading.Thread(target=lambda: asyncio.run(coro), daemon=True).start()
+
+
 def generate_with_fallback(
     system_prompt: str,
     user_prompt: str,
     primary_model: str | None = None,
     fallback_model: str | None = None,
+    *,
+    enable_shadow: bool = True,
+    thread_id: str = "unknown",
+    tenant_id: str = "default",
+    workflow: str = "default",
 ) -> LLMResponse:
     """Invoke primary model with circuit-breaker fallback on provider errors."""
     settings = get_settings()
@@ -74,7 +202,7 @@ def generate_with_fallback(
 
     if not settings.gemini_api_key:
         # Deterministic offline response for unit tests without live API keys
-        return LLMResponse(
+        resp = LLMResponse(
             text=f"[offline-mock:{primary}] Processed request safely.",
             model=primary,
             latency_ms=1,
@@ -82,9 +210,31 @@ def generate_with_fallback(
             output_tokens=6,
             cost_usd=0.0,
         )
+        if enable_shadow:
+            _schedule_shadow_eval(
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                primary_resp=resp,
+                shadow_model=settings.shadow_model,
+                thread_id=thread_id,
+                tenant_id=tenant_id,
+                workflow=workflow,
+            )
+        return resp
 
     try:
-        return _call_gemini(primary, system_prompt, user_prompt)
+        resp = _call_gemini(primary, system_prompt, user_prompt)
+        if enable_shadow:
+            _schedule_shadow_eval(
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                primary_resp=resp,
+                shadow_model=settings.shadow_model,
+                thread_id=thread_id,
+                tenant_id=tenant_id,
+                workflow=workflow,
+            )
+        return resp
     except Exception:
         return _call_gemini(fallback, system_prompt, user_prompt)
 

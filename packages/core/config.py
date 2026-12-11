@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     anthropic_api_key: str = ""
     primary_model: str = "gemini-3.5-flash-lite"
-    shadow_model: str = "gemini-3.8-flash"
+    shadow_model: str = "gemini-4-hydrogen"
     embedding_model: str = "gemini-embedding-001"
     embedding_dim: int = 768
 

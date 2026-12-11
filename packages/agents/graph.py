@@ -218,6 +218,9 @@ async def qa_node(state: OpsPilotState) -> dict[str, Any]:
     resp = generate_with_fallback(
         system_prompt=_SYSTEM_GUARD + " Answer strictly from the provided context and include inline [doc_key:chunk_id] citations.",
         user_prompt=f"Context:\n{context_block}\n\nQuestion:\n{query}",
+        thread_id=state.get("thread_id", "unknown"),
+        tenant_id=tenant_id,
+        workflow="qa",
     )
     record_langfuse_generation(
         trace_name="qa_node",
@@ -239,6 +242,9 @@ def content_generator_node(state: OpsPilotState) -> dict[str, Any]:
     resp = generate_with_fallback(
         system_prompt=_SYSTEM_GUARD + " Follow company brand voice: clear, factual, non-hyped.",
         user_prompt=prompt,
+        thread_id=state.get("thread_id", "unknown"),
+        tenant_id=state.get("tenant_id", "default"),
+        workflow="content_generator",
     )
     return {"draft": resp.text, "critic_loops": loops + 1}
 
