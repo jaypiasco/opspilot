@@ -1,6 +1,8 @@
 import hashlib
 import hmac
+import asyncio
 import json
+import logging
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
@@ -142,6 +144,21 @@ async def _enqueue_sanitized_signal(
     )
 
 
+async def _ack_slack_reaction(bot_token: str, channel: str, ts: str) -> None:
+    """Add an immediate :eyes: reaction on Slack so users know the message was received."""
+    try:
+        import httpx
+
+        async with httpx.AsyncClient(timeout=1.5) as client:
+            await client.post(
+                "https://slack.com/api/reactions.add",
+                headers={"Authorization": f"Bearer {bot_token}"},
+                json={"channel": channel, "timestamp": ts, "name": "eyes"},
+            )
+    except Exception:
+        pass
+
+
 @router.post("/slack", status_code=status.HTTP_202_ACCEPTED)
 async def ingest_slack(
     request: Request,
@@ -170,6 +187,10 @@ async def ingest_slack(
 
     event_id = payload.get("event_id") or event.get("client_msg_id") or event.get("ts", "unknown")
     tenant_id = payload.get("team_id", "default")
+    channel = event.get("channel")
+    ts = event.get("ts")
+    if settings.slack_bot_token and channel and ts:
+        asyncio.create_task(_ack_slack_reaction(settings.slack_bot_token, channel, ts))
     return await _enqueue_sanitized_signal(
         db,
         source="slack",
