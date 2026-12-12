@@ -10,6 +10,8 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
+from mcp import ClientSession
+from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 from sqlalchemy import text
@@ -189,19 +191,66 @@ async def qa_node(state: OpsPilotState) -> dict[str, Any]:
 
     if not chunks:
         try:
-            factory = get_session_factory()
-            async with factory() as db:
-                found = await hybrid_search(db, query=query, tenant_id=tenant_id, top_k=5)
+            settings = get_settings()
+            if settings.mcp_server_url:
+                headers = (
+                    {"Authorization": f"Bearer {settings.mcp_auth_token}"}
+                    if settings.mcp_auth_token
+                    else {}
+                )
+                async with create_mcp_http_client(headers=headers) as http_client:
+                    async with streamable_http_client(
+                        settings.mcp_server_url,
+                        http_client=http_client,
+                    ) as (read_stream, write_stream, _):
+                        async with ClientSession(read_stream, write_stream) as session:
+                            await session.initialize()
+                            result = await session.call_tool(
+                                "search_runbooks",
+                                {
+                                    "params": {
+                                        "query": query,
+                                        "tenant_id": tenant_id,
+                                        "top_k": 5,
+                                        "role_scopes": None,
+                                        "caller_role": "agent_reader",
+                                    }
+                                },
+                            )
+
+                payload = getattr(result, "structuredContent", None)
+                if payload is None:
+                    content = getattr(result, "content", [])
+                    for block in content:
+                        text_content = getattr(block, "text", None)
+                        if text_content:
+                            payload = json.loads(text_content)
+                            break
+                found = payload.get("results", []) if isinstance(payload, dict) else []
                 chunks = [
                     {
-                        "chunk_id": c.chunk_id,
-                        "doc_key": c.doc_key,
-                        "title": c.title,
-                        "content": c.content,
-                        "rrf_score": c.rrf_score,
+                        "chunk_id": c["chunk_id"],
+                        "doc_key": c["doc_key"],
+                        "title": c["title"],
+                        "content": c["content"],
+                        "rrf_score": c["rrf_score"],
                     }
                     for c in found
                 ]
+            else:
+                factory = get_session_factory()
+                async with factory() as db:
+                    found = await hybrid_search(db, query=query, tenant_id=tenant_id, top_k=5)
+                    chunks = [
+                        {
+                            "chunk_id": c.chunk_id,
+                            "doc_key": c.doc_key,
+                            "title": c.title,
+                            "content": c.content,
+                            "rrf_score": c.rrf_score,
+                        }
+                        for c in found
+                    ]
         except Exception:
             chunks = []
 

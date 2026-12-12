@@ -1,16 +1,21 @@
 import asyncio
 import logging
+import signal
 import time
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+import structlog
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from packages.core.db import get_session_factory
+from packages.core.db import dispose_engine, get_session_factory
+from packages.core.logging import configure_logging
 
+configure_logging()
 logger = logging.getLogger("opspilot.worker")
+event_logger = structlog.get_logger("opspilot.worker")
 
 EventHandler = Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
 
@@ -148,6 +153,12 @@ async def process_one_event(handler: EventHandler) -> bool:
                 {"status": next_status, "err": str(exc)[:1000], "id": event_id},
             )
             await db.commit()
+        if next_status == "dlq":
+            event_logger.warning(
+                "worker.dlq.transitioned",
+                event_id=event_id,
+                attempts=job["attempts"],
+            )
         return True
 
 
@@ -188,3 +199,38 @@ async def worker_loop(handler: EventHandler, stop_event: asyncio.Event, poll_sec
         except Exception:
             logger.exception("Worker loop error")
             await asyncio.sleep(poll_seconds)
+
+
+async def run_worker() -> None:
+    stop_event = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(signum, stop_event.set)
+        except (NotImplementedError, RuntimeError):
+            continue
+    try:
+        if not await _initialize_checkpointer():
+            raise RuntimeError("Unable to initialize the worker Postgres checkpointer.")
+        await worker_loop(default_event_handler, stop_event)
+    finally:
+        try:
+            await _close_checkpointer()
+        finally:
+            await dispose_engine()
+
+
+async def _initialize_checkpointer() -> bool:
+    from packages.agents.graph import init_checkpointer_tables
+
+    return await init_checkpointer_tables()
+
+
+async def _close_checkpointer() -> None:
+    from packages.agents.graph import close_checkpointer
+
+    await close_checkpointer()
+
+
+if __name__ == "__main__":
+    asyncio.run(run_worker())

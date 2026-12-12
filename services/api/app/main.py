@@ -11,18 +11,19 @@ from sqlalchemy import text
 from packages.agents.graph import close_checkpointer, init_checkpointer_tables
 from packages.core.config import get_settings
 from packages.core.db import dispose_engine, get_engine, is_serverless
+from packages.core.logging import configure_logging
 from services.api.app.routers.admin import admin_router, auth_router, cron_router
 from services.api.app.routers.ingest import router as ingest_router
 from services.api.app.routers.kb import router as kb_router
 from services.api.app.worker import default_event_handler, worker_loop
 
+configure_logging()
 logger = logging.getLogger("opspilot.api")
 
 
-def _is_serverless() -> bool:
-    if is_serverless():
-        return True
-    return os.getenv("RUN_INLINE_WORKER", "").strip().lower() in ("0", "false", "no")
+def _should_run_inline_worker() -> bool:
+    enabled = os.getenv("RUN_INLINE_WORKER", "").strip().lower() in ("1", "true", "yes")
+    return enabled and not is_serverless()
 
 
 _default_event_handler = default_event_handler
@@ -33,7 +34,7 @@ async def lifespan(app: FastAPI):
     await init_checkpointer_tables()
     stop_event = asyncio.Event()
     worker_task = None
-    if not _is_serverless():
+    if _should_run_inline_worker():
         worker_task = asyncio.create_task(worker_loop(_default_event_handler, stop_event))
     try:
         yield
@@ -54,16 +55,15 @@ app = FastAPI(
 )
 
 _settings = get_settings()
-_cors_origins = ["http://localhost:3000", "http://127.0.0.1:3000"]
-if _settings.cors_origins:
-    _cors_origins.extend(
-        origin.strip() for origin in _settings.cors_origins.split(",") if origin.strip()
-    )
+_cors_origins = [
+    origin.strip() for origin in _settings.cors_origins.split(",") if origin.strip()
+]
+if not _cors_origins:
+    _cors_origins = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins,
-    allow_origin_regex=r"^https://.*\.vercel\.app$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

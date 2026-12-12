@@ -12,8 +12,7 @@ build/
 
 # Environment & Secrets
 .env
-.env.local
-.env.*.local
+.env.*
 !.env.example
 
 # Node / Next.js
@@ -33,3 +32,8 @@ Thumbs.db
 
 # Vercel
 .vercel/
+
+# AWS CDK
+infra/node_modules/
+infra/cdk.out/
+infra/coverage/

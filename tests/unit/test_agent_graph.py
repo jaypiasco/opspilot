@@ -1,6 +1,7 @@
 import asyncio
 import time
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -63,6 +64,156 @@ async def test_qa_escalates_when_no_chunks_found():
     )
     assert res["route"] == "escalate"
     assert "Escalating" in res["answer"]
+
+
+async def test_qa_uses_authenticated_mcp_search_when_configured(monkeypatch):
+    monkeypatch.setattr(
+        graph_mod,
+        "get_settings",
+        lambda: Settings(
+            _env_file=None,
+            mcp_server_url="http://opspilot-mcp.local:8001/mcp",
+            mcp_auth_token="qa-token",
+        ),
+    )
+    events: dict[str, Any] = {}
+
+    class _FakeHttpClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+    def _create_http_client(*, headers):
+        events["headers"] = headers
+        return _FakeHttpClient()
+
+    @asynccontextmanager
+    async def _streamable_http_client(url, *, http_client):
+        events["url"] = url
+        events["http_client"] = http_client
+        yield object(), object(), None
+
+    class _FakeClientSession:
+        def __init__(self, read_stream, write_stream):
+            events["streams"] = (read_stream, write_stream)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def initialize(self):
+            events["initialized"] = True
+
+        async def call_tool(self, name, arguments):
+            events["tool"] = (name, arguments)
+            return SimpleNamespace(
+                structuredContent={
+                    "results": [
+                        {
+                            "chunk_id": "chunk-1",
+                            "doc_key": "runbook-1",
+                            "title": "Restart service",
+                            "content": "Restart the service safely.",
+                            "rrf_score": 0.9,
+                        }
+                    ]
+                },
+                content=[],
+            )
+
+    monkeypatch.setattr(graph_mod, "create_mcp_http_client", _create_http_client)
+    monkeypatch.setattr(graph_mod, "streamable_http_client", _streamable_http_client)
+    monkeypatch.setattr(graph_mod, "ClientSession", _FakeClientSession)
+    monkeypatch.setattr(
+        graph_mod,
+        "generate_with_fallback",
+        lambda **_kwargs: SimpleNamespace(text="Restart it [runbook-1:chunk-1]."),
+    )
+    monkeypatch.setattr(graph_mod, "record_langfuse_generation", lambda **_kwargs: None)
+
+    result = await graph_mod.qa_node(
+        {
+            "tenant_id": "acme",
+            "sanitized_text": "How do I restart the service?",
+            "thread_id": "mcp-qa-test",
+        }
+    )
+
+    assert events["url"] == "http://opspilot-mcp.local:8001/mcp"
+    assert events["headers"] == {"Authorization": "Bearer qa-token"}
+    assert events["initialized"] is True
+    assert events["tool"] == (
+        "search_runbooks",
+        {
+            "params": {
+                "query": "How do I restart the service?",
+                "tenant_id": "acme",
+                "top_k": 5,
+                "role_scopes": None,
+                "caller_role": "agent_reader",
+            }
+        },
+    )
+    assert result["retrieved_chunks"][0]["chunk_id"] == "chunk-1"
+    assert result["citations"] == ["runbook-1:chunk-1"]
+
+
+async def test_qa_falls_back_to_local_search_when_mcp_url_unset(monkeypatch):
+    monkeypatch.setattr(
+        graph_mod,
+        "get_settings",
+        lambda: Settings(_env_file=None, mcp_server_url="", mcp_auth_token=""),
+    )
+
+    @asynccontextmanager
+    async def _fake_db_session():
+        yield object()
+
+    class _FakeFactory:
+        def __call__(self):
+            return _fake_db_session()
+
+    async def _local_search(db, *, query, tenant_id, top_k):
+        assert query == "How do I restart the service?"
+        assert tenant_id == "acme"
+        assert top_k == 5
+        return [
+            SimpleNamespace(
+                chunk_id="local-1",
+                doc_key="local-runbook",
+                title="Restart service",
+                content="Restart the service safely.",
+                rrf_score=0.8,
+            )
+        ]
+
+    async def _unexpected_mcp(*_args, **_kwargs):
+        raise AssertionError("MCP transport must not be used when its URL is unset")
+
+    monkeypatch.setattr(graph_mod, "get_session_factory", lambda: _FakeFactory())
+    monkeypatch.setattr(graph_mod, "hybrid_search", _local_search)
+    monkeypatch.setattr(graph_mod, "create_mcp_http_client", _unexpected_mcp)
+    monkeypatch.setattr(
+        graph_mod,
+        "generate_with_fallback",
+        lambda **_kwargs: SimpleNamespace(text="Restart it [local-runbook:local-1]."),
+    )
+    monkeypatch.setattr(graph_mod, "record_langfuse_generation", lambda **_kwargs: None)
+
+    result = await graph_mod.qa_node(
+        {
+            "tenant_id": "acme",
+            "sanitized_text": "How do I restart the service?",
+            "thread_id": "local-qa-test",
+        }
+    )
+
+    assert result["retrieved_chunks"][0]["chunk_id"] == "local-1"
+    assert result["citations"] == ["local-runbook:local-1"]
 
 
 def test_normalize_pg_conn_string():
