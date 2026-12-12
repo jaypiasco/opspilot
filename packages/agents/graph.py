@@ -2,6 +2,7 @@ import asyncio
 import inspect
 import json
 import logging
+import re
 from contextlib import asynccontextmanager
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -263,17 +264,104 @@ def _route_after_critic(state: OpsPilotState) -> str:
     return "revise"
 
 
+_GENERIC_EMAIL_DOMAINS = {
+    "gmail.com",
+    "yahoo.com",
+    "outlook.com",
+    "hotmail.com",
+    "icloud.com",
+    "protonmail.com",
+    "aol.com",
+}
+
+_SEVERITY_MAP = {
+    "p1": "critical",
+    "sev1": "critical",
+    "critical": "critical",
+    "p2": "high",
+    "sev2": "high",
+    "high": "high",
+    "p3": "medium",
+    "sev3": "medium",
+    "medium": "medium",
+    "p4": "low",
+    "sev4": "low",
+    "low": "low",
+}
+
+
+def extract_contact_enrichment(text_body: str) -> dict[str, str]:
+    """Extract HubSpot contact/company enrichment fields from an inbound incident text."""
+    enrichment: dict[str, str] = {"lifecyclestage": "customer"}
+
+    # Extract sender email from From: header or body
+    from_match = re.search(r"(?im)^From:\s*(?:.*?<)?([a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+)>?", text_body)
+    if not from_match:
+        from_match = re.search(r"([a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+)", text_body)
+    email = from_match.group(1).strip().lower() if from_match else ""
+    if email:
+        enrichment["customer_email"] = email
+
+    # Extract phone if present (omit if empty)
+    phone_match = re.search(
+        r"(?im)^(?:Phone|Tel|Mobile|Cell)\s*:\s*([+\d][\d\s().-]{6,20}\d)",
+        text_body,
+    )
+    if phone_match:
+        phone_val = phone_match.group(1).strip()
+        if phone_val:
+            enrichment["phone"] = phone_val
+
+    # Extract jobtitle if present
+    title_match = re.search(r"(?im)^(?:Title|Job\s*Title|Role)\s*:\s*(.+)$", text_body)
+    if title_match:
+        title_val = title_match.group(1).strip()
+        if title_val:
+            enrichment["jobtitle"] = title_val
+
+    # Extract company name from signature or derive from domain
+    company_match = re.search(r"(?im)^(?:Company|Organization|Org)\s*:\s*(.+)$", text_body)
+    company_name = company_match.group(1).strip() if company_match else ""
+
+    domain = email.split("@", 1)[1] if "@" in email else ""
+    if domain and domain not in _GENERIC_EMAIL_DOMAINS:
+        enrichment["company_domain"] = domain
+        if not company_name:
+            company_name = domain.split(".")[0].replace("-", " ").title()
+    elif domain in _GENERIC_EMAIL_DOMAINS:
+        if not company_name:
+            company_name = "OpsPilot Demo Corp"
+        slug = re.sub(r"[^a-z0-9]+", "-", company_name.lower()).strip("-") or "opspilot-demo"
+        enrichment["company_domain"] = f"{slug}.example.com"
+
+    if company_name:
+        enrichment["company"] = company_name
+
+    # Extract severity matching HubSpot dropdown internal values
+    sev_match = re.search(r"(?im)\b(?:Severity|Priority)\s*:\s*(p[1-4]|sev[1-4]|critical|high|medium|low)\b", text_body)
+    if not sev_match:
+        sev_match = re.search(r"(?i)\b(p[1-4]|sev[1-4]|critical)\b", text_body)
+    raw_sev = sev_match.group(1).lower() if sev_match else "high"
+    enrichment["incident_severity"] = _SEVERITY_MAP.get(raw_sev, "high")
+
+    return enrichment
+
+
 def triage_investigate_node(state: OpsPilotState) -> dict[str, Any]:
     text_body = state.get("sanitized_text", "")
+    enrichment = extract_contact_enrichment(text_body)
+    arguments: dict[str, Any] = {
+        "project": "OPS",
+        "summary": text_body[:120].replace("\n", " "),
+        "description": text_body,
+        "priority": "High",
+        "tenant_id": state.get("tenant_id", "default"),
+        "email_summary": text_body[:1000],
+        **enrichment,
+    }
     proposed = {
         "tool_name": "create_issue_ticket",
-        "arguments": {
-            "project": "OPS",
-            "summary": text_body[:120].replace("\n", " "),
-            "description": text_body,
-            "priority": "High",
-            "tenant_id": state.get("tenant_id", "default"),
-        },
+        "arguments": arguments,
     }
     return {
         "proposed_action": proposed,

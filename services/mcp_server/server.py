@@ -46,6 +46,14 @@ class CreateTicketInput(BaseModel):
     idempotency_key: str
     hitl_approval_token: str
     caller_role: str = "agent_triage"
+    customer_email: str | None = None
+    company: str | None = None
+    company_domain: str | None = None
+    phone: str | None = None
+    jobtitle: str | None = None
+    lifecyclestage: str = "customer"
+    incident_severity: str = "high"
+    email_summary: str | None = None
 
 
 class DraftCmsPostInput(BaseModel):

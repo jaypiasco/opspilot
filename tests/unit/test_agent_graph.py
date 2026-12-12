@@ -472,3 +472,36 @@ def test_api_lifespan_initializes_and_closes_checkpointer(monkeypatch):
         assert lifecycle_calls == ["init"]
 
     assert lifecycle_calls == ["init", "close", "dispose"]
+
+
+def test_extract_contact_enrichment_corporate_and_generic():
+    corp_text = (
+        "Subject: Checkout 500\n"
+        "From: Jane Doe <jane.doe@acme-cloud.io>\n\n"
+        "Severity: P1\n"
+        "API is returning 500s.\n\n"
+        "Title: VP of Engineering\n"
+        "Company: Acme Cloud\n"
+        "Phone: +1 (415) 555-0199\n"
+    )
+    corp = graph_mod.extract_contact_enrichment(corp_text)
+    assert corp["customer_email"] == "jane.doe@acme-cloud.io"
+    assert corp["company"] == "Acme Cloud"
+    assert corp["company_domain"] == "acme-cloud.io"
+    assert corp["jobtitle"] == "VP of Engineering"
+    assert corp["phone"] == "+1 (415) 555-0199"
+    assert corp["lifecyclestage"] == "customer"
+    assert corp["incident_severity"] == "critical"
+
+    generic_text = (
+        "Subject: Login issue\n"
+        "From: bob.smith@gmail.com\n\n"
+        "Cannot log in.\n"
+    )
+    generic = graph_mod.extract_contact_enrichment(generic_text)
+    assert generic["customer_email"] == "bob.smith@gmail.com"
+    assert generic["company"] == "OpsPilot Demo Corp"
+    assert generic["company_domain"] == "opspilot-demo-corp.example.com"
+    assert "phone" not in generic
+    assert generic["lifecyclestage"] == "customer"
+    assert generic["incident_severity"] == "high"

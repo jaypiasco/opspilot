@@ -69,8 +69,71 @@
         "operation": "upsert",
         "email": "={{ $('OpsPilot Ticket Webhook').item.json.body?.customer_email || $('OpsPilot Ticket Webhook').item.json.body?.email }}",
         "additionalFields": {
+          "company": "={{ $('OpsPilot Ticket Webhook').item.json.body?.company || undefined }}",
+          "phone": "={{ $('OpsPilot Ticket Webhook').item.json.body?.phone || undefined }}",
+          "jobtitle": "={{ $('OpsPilot Ticket Webhook').item.json.body?.jobtitle || undefined }}",
+          "lifecyclestage": "={{ $('OpsPilot Ticket Webhook').item.json.body?.lifecyclestage || 'customer' }}",
+          "latest_jira_ticket": "={{ $('Create Jira Issue').item.json.key || '' }}",
+          "incident_severity": "={{ $('OpsPilot Ticket Webhook').item.json.body?.incident_severity || 'high' }}",
           "message": "={{ 'Jira Issue: ' + ($('Create Jira Issue').item.json.key || 'created') + ' — ' + ($('OpsPilot Ticket Webhook').item.json.body?.summary || '') }}"
         }
+      }
+    },
+    {
+      "id": "hubspot-company",
+      "name": "Upsert HubSpot Company",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [896, -192],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/companies",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ properties: { name: $('OpsPilot Ticket Webhook').item.json.body?.company || 'OpsPilot Demo Corp', domain: $('OpsPilot Ticket Webhook').item.json.body?.company_domain || 'opspilot-demo.example.com' } }) }}"
+      }
+    },
+    {
+      "id": "hubspot-associate-company",
+      "name": "Associate Contact with Company",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1120, -192],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://api.hubapi.com/crm/v4/objects/contacts/{{ $('Upsert HubSpot Contact').item.json.vid || $('Upsert HubSpot Contact').item.json.id }}/associations/default/company/{{ $('Upsert HubSpot Company').item.json.id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken"
+      }
+    },
+    {
+      "id": "hubspot-note",
+      "name": "Create HubSpot Timeline Note",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1344, -96],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/notes",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ properties: { hs_timestamp: Date.now(), hs_note_body: 'OpsPilot Incident Triage\\n\\nSeverity: ' + ($('OpsPilot Ticket Webhook').item.json.body?.incident_severity || 'high') + '\\nJira Ticket: ' + ($('Create Jira Issue').item.json.key || 'N/A') + ' (' + ($('Create Jira Issue').item.json.self ? $('Create Jira Issue').item.json.self.replace(/\\/rest\\/api\\/.*$/, '/browse/' + ($('Create Jira Issue').item.json.key || '')) : 'Jira') + ')\\n\\nSummary:\\n' + ($('OpsPilot Ticket Webhook').item.json.body?.email_summary || $('OpsPilot Ticket Webhook').item.json.body?.description || $('OpsPilot Ticket Webhook').item.json.body?.summary || '') }, associations: [{ to: { id: String($('Upsert HubSpot Contact').item.json.vid || $('Upsert HubSpot Contact').item.json.id) }, types: [{ associationCategory: 'HUBSPOT_DEFINED', associationTypeId: 202 }] }] }) }}"
       }
     },
     {
@@ -124,6 +187,24 @@
       ]
     },
     "Upsert HubSpot Contact": {
+      "main": [
+        [{"node": "Upsert HubSpot Company", "type": "main", "index": 0}],
+        [{"node": "Notify Slack Success", "type": "main", "index": 0}]
+      ]
+    },
+    "Upsert HubSpot Company": {
+      "main": [
+        [{"node": "Associate Contact with Company", "type": "main", "index": 0}],
+        [{"node": "Create HubSpot Timeline Note", "type": "main", "index": 0}]
+      ]
+    },
+    "Associate Contact with Company": {
+      "main": [
+        [{"node": "Create HubSpot Timeline Note", "type": "main", "index": 0}],
+        [{"node": "Create HubSpot Timeline Note", "type": "main", "index": 0}]
+      ]
+    },
+    "Create HubSpot Timeline Note": {
       "main": [
         [{"node": "Notify Slack Success", "type": "main", "index": 0}],
         [{"node": "Notify Slack Success", "type": "main", "index": 0}]
