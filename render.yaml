@@ -1,0 +1,17 @@
+services:
+  - type: worker
+    name: opspilot-queue-worker
+    runtime: python
+    plan: starter
+    region: singapore
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m services.api.app.worker
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_URL_SYNC
+        sync: false
+      - key: SLACK_BOT_TOKEN
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false

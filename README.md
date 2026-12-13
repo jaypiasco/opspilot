@@ -62,6 +62,21 @@ npm ci
 npm run dev
 ```
 
+### 3. Production Queue Worker (Render)
+
+The Vercel API acknowledges Slack webhooks after enqueueing them. For prompt
+replies, run the queue worker as an always-on Render Background Worker using
+the root [render.yaml](./render.yaml) Blueprint. Configure `DATABASE_URL`,
+`DATABASE_URL_SYNC`, `SLACK_BOT_TOKEN`, and `GEMINI_API_KEY` in Render with the
+same production values used by the API. The Vercel cron remains a recovery
+drain; it is not the real-time processing path.
+
+To run the worker locally:
+
+```powershell
+python -m services.api.app.worker
+```
+
 ## Verification & Evals
 
 ```powershell

@@ -169,6 +169,31 @@ async def test_drain_pending_events_bounded_max_jobs_and_empty_stop(monkeypatch)
     assert empty["more_pending"] is False
 
 
+async def test_run_worker_stops_and_closes_resources(monkeypatch):
+    from packages.agents import graph as graph_mod
+
+    calls: list[str] = []
+
+    async def _fake_worker_loop(handler, stop_event):
+        assert handler is worker.default_event_handler
+        calls.append("worker")
+        stop_event.set()
+
+    async def _fake_close_checkpointer():
+        calls.append("checkpointer")
+
+    async def _fake_dispose_engine():
+        calls.append("engine")
+
+    monkeypatch.setattr(worker, "worker_loop", _fake_worker_loop)
+    monkeypatch.setattr(graph_mod, "close_checkpointer", _fake_close_checkpointer)
+    monkeypatch.setattr(worker, "dispose_engine", _fake_dispose_engine)
+
+    await worker.run_worker()
+
+    assert calls == ["worker", "checkpointer", "engine"]
+
+
 @pytest.mark.parametrize(
     ("handler_result", "handler_exc", "attempts", "expected_status"),
     [

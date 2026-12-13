@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import signal
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -8,7 +9,7 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from packages.core.db import get_session_factory
+from packages.core.db import dispose_engine, get_session_factory
 
 logger = logging.getLogger("opspilot.worker")
 
@@ -188,3 +189,32 @@ async def worker_loop(handler: EventHandler, stop_event: asyncio.Event, poll_sec
         except Exception:
             logger.exception("Worker loop error")
             await asyncio.sleep(poll_seconds)
+
+
+async def run_worker() -> None:
+    from packages.agents.graph import close_checkpointer
+
+    stop_event = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for stop_signal in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(stop_signal, stop_event.set)
+        except (NotImplementedError, RuntimeError):
+            logger.debug("Signal handlers unavailable for %s", stop_signal.name)
+
+    logger.info("Starting OpsPilot queue worker")
+    try:
+        await worker_loop(default_event_handler, stop_event)
+    finally:
+        try:
+            await close_checkpointer()
+        finally:
+            await dispose_engine()
+
+
+def main() -> None:
+    asyncio.run(run_worker())
+
+
+if __name__ == "__main__":
+    main()
