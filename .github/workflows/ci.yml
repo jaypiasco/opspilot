@@ -1,4 +1,4 @@
-name: OpsPilot CI
+name: OpsPilot Continuous Integration
 
 on:
   push:
