@@ -1,8 +1,7 @@
+import asyncio
 import hashlib
 import hmac
-import asyncio
 import json
-import logging
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
