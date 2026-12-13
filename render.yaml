@@ -1,17 +1,39 @@
 services:
-  - type: worker
-    name: opspilot-queue-worker
+  - type: web
+    name: opspilot-api
     runtime: python
-    plan: starter
+    plan: free
     region: singapore
-    buildCommand: pip install -r requirements.txt
-    startCommand: python -m services.api.app.worker
+    branch: fix/realtime-slack-worker
+    buildCommand: pip install .
+    startCommand: uvicorn services.api.app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
     envVars:
+      - key: RUN_INLINE_WORKER
+        value: "1"
       - key: DATABASE_URL
         sync: false
       - key: DATABASE_URL_SYNC
         sync: false
+      - key: SLACK_SIGNING_SECRET
+        sync: false
       - key: SLACK_BOT_TOKEN
         sync: false
       - key: GEMINI_API_KEY
+        sync: false
+      - key: OPSPILOT_API_SECRET
+        sync: false
+      - key: CONTROL_PLANE_JWT_SECRET
+        sync: false
+      - key: CONTROL_PLANE_ADMIN_USER
+        sync: false
+      - key: CONTROL_PLANE_ADMIN_PASSWORD
+        sync: false
+      - key: PRIMARY_MODEL
+        sync: false
+      - key: SHADOW_MODEL
+        sync: false
+      - key: EMBEDDING_MODEL
+        sync: false
+      - key: EMBEDDING_DIM
         sync: false

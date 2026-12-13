@@ -62,14 +62,18 @@ npm ci
 npm run dev
 ```
 
-### 3. Production Queue Worker (Render)
+### 3. Slack API and Queue Processing (Render Free)
 
-The Vercel API acknowledges Slack webhooks after enqueueing them. For prompt
-replies, run the queue worker as an always-on Render Background Worker using
-the root [render.yaml](./render.yaml) Blueprint. Configure `DATABASE_URL`,
-`DATABASE_URL_SYNC`, `SLACK_BOT_TOKEN`, and `GEMINI_API_KEY` in Render with the
-same production values used by the API. The Vercel cron remains a recovery
-drain; it is not the real-time processing path.
+The Render Free web service runs the FastAPI application and its in-process
+queue worker. Configure the required environment variables in the root
+[render.yaml](./render.yaml) Blueprint using the existing production
+configuration. Slack event delivery can then target the Render `/ingest/slack`
+endpoint, while the Vercel frontend, Supabase database, and Vercel scheduled
+drain remain unchanged.
+
+Render Free services spin down after 15 minutes without inbound traffic and
+can take about a minute to wake. Before expecting prompt Slack replies, open
+the Render `/health` endpoint and wait for `"database": "connected"`.
 
 To run the worker locally:
 
