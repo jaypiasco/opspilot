@@ -2,6 +2,7 @@ import types
 from unittest.mock import MagicMock
 
 from packages.rag import embeddings as embeddings_mod
+from packages.rag import retriever as retriever_mod
 from packages.rag.chunker import chunk_document
 from packages.rag.embeddings import (
     embed_texts,
@@ -139,7 +140,7 @@ def test_in_memory_hybrid_search_rerank_toggle():
     assert all(c.rerank_score is not None for c in with_rerank)
 
 
-async def test_hybrid_search_rerank_toggle_async():
+async def test_hybrid_search_rerank_toggle_async(monkeypatch):
     class _FakeRow:
         def __init__(self, chunk_id: str, doc_key: str, title: str, content: str):
             self.chunk_id = chunk_id
@@ -177,6 +178,10 @@ async def test_hybrid_search_rerank_toggle_async():
             )
 
     reset_embedding_cache()
+    async def _no_op_persist():
+        return None
+
+    monkeypatch.setattr(retriever_mod, "persist_embedding_cache_stats", _no_op_persist)
     db = _FakeDB()
     reranked = await hybrid_search(db, query="INC-402", tenant_id="default", top_k=2, rerank=True)
     assert [c.chunk_id for c in reranked] == ["c2", "c1"]

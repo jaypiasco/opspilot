@@ -6,7 +6,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.rag.chunker import chunk_document
-from packages.rag.embeddings import embed_texts
+from packages.rag.embeddings import embed_texts, persist_embedding_cache_stats
 
 
 @dataclass
@@ -103,6 +103,7 @@ async def ingest_document(
 
     chunks = chunk_document(content)
     embeddings = embed_texts([c.content for c in chunks])
+    await persist_embedding_cache_stats()
 
     for chunk, emb in zip(chunks, embeddings, strict=True):
         emb_literal = "[" + ",".join(f"{x:.6f}" for x in emb) + "]"

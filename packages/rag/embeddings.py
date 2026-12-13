@@ -4,16 +4,20 @@ import threading
 from collections import OrderedDict
 from collections.abc import Iterable
 from typing import Any
+from uuid import uuid4
 
 from google import genai
 from google.genai import types
+from sqlalchemy import text
 
 from packages.core.config import get_settings
+from packages.core.db import get_session_factory
 
 _MAX_CACHE_SIZE = 1024
 _CACHE_LOCK = threading.Lock()
 _EMBEDDING_CACHE: OrderedDict[tuple[str, str, int, str], tuple[float, ...]] = OrderedDict()
 _CACHE_STATS: dict[str, int] = {"hits": 0, "misses": 0}
+_CACHE_INSTANCE_ID = str(uuid4())
 
 
 def get_embedding_cache_stats() -> dict[str, Any]:
@@ -32,10 +36,37 @@ def get_embedding_cache_stats() -> dict[str, Any]:
 
 def reset_embedding_cache() -> None:
     """Clear the embedding LRU cache and reset hit/miss counters."""
+    global _CACHE_INSTANCE_ID
     with _CACHE_LOCK:
         _EMBEDDING_CACHE.clear()
         _CACHE_STATS["hits"] = 0
         _CACHE_STATS["misses"] = 0
+        _CACHE_INSTANCE_ID = str(uuid4())
+
+
+async def persist_embedding_cache_stats() -> None:
+    """Persist this process's cumulative cache counters without double-counting retries."""
+    with _CACHE_LOCK:
+        instance_id = _CACHE_INSTANCE_ID
+        hits = _CACHE_STATS["hits"]
+        misses = _CACHE_STATS["misses"]
+
+    factory = get_session_factory()
+    async with factory() as session:
+        await session.execute(
+            text(
+                """
+                INSERT INTO embedding_cache_metrics (instance_id, hits, misses)
+                VALUES (:instance_id, :hits, :misses)
+                ON CONFLICT (instance_id) DO UPDATE
+                SET hits = GREATEST(embedding_cache_metrics.hits, EXCLUDED.hits),
+                    misses = GREATEST(embedding_cache_metrics.misses, EXCLUDED.misses),
+                    updated_at = NOW()
+                """
+            ),
+            {"instance_id": instance_id, "hits": hits, "misses": misses},
+        )
+        await session.commit()
 
 
 def _cache_put(key: tuple[str, str, int, str], vector: Iterable[float]) -> None:

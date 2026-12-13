@@ -14,7 +14,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.core.config import get_settings
 from packages.core.db import get_db, is_serverless
-from packages.rag.embeddings import get_embedding_cache_stats
 from services.api.app.security.auth import (
     OperatorPrincipal,
     create_operator_token,
@@ -381,7 +380,25 @@ async def get_control_plane_metrics(
         )
     )
     budgets_res = await db.execute(text("SELECT * FROM tenant_budgets ORDER BY tenant_id"))
-    cache_stats = get_embedding_cache_stats()
+    cache_res = await db.execute(
+        text(
+            """
+            SELECT COALESCE(SUM(hits), 0) AS hits,
+                   COALESCE(SUM(misses), 0) AS misses
+            FROM embedding_cache_metrics
+            """
+        )
+    )
+    cache_row = cache_res.fetchone()
+    cache_hits = int(cache_row.hits)
+    cache_misses = int(cache_row.misses)
+    cache_total = cache_hits + cache_misses
+    cache_stats = {
+        "hits": cache_hits,
+        "misses": cache_misses,
+        "total_requests": cache_total,
+        "hit_rate": round(cache_hits / cache_total, 4) if cache_total else None,
+    }
     return {
         "events_by_status": {r.status: r.cnt for r in events_res.fetchall()},
         "shadow_summary": dict(shadow_res.fetchone()._mapping),

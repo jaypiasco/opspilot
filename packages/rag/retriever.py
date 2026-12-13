@@ -5,7 +5,11 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from packages.rag.embeddings import deterministic_fallback_embedding, embed_texts
+from packages.rag.embeddings import (
+    deterministic_fallback_embedding,
+    embed_texts,
+    persist_embedding_cache_stats,
+)
 
 
 @dataclass
@@ -113,6 +117,7 @@ async def hybrid_search(
         return []
     scopes = role_scopes or ["default"]
     query_vec = embed_texts([query])[0]
+    await persist_embedding_cache_stats()
     vec_literal = "[" + ",".join(f"{x:.6f}" for x in query_vec) + "]"
 
     dense_rows = (
