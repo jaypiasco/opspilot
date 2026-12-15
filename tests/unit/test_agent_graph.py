@@ -93,7 +93,7 @@ async def test_qa_uses_authenticated_mcp_search_when_configured(monkeypatch):
     async def _streamable_http_client(url, *, http_client):
         events["url"] = url
         events["http_client"] = http_client
-        yield object(), object(), None
+        yield object(), object()
 
     class _FakeClientSession:
         def __init__(self, read_stream, write_stream):
@@ -679,7 +679,7 @@ async def test_qa_mcp_falls_back_to_default_tenant_when_primary_empty(monkeypatc
 
     @asynccontextmanager
     async def _streamable_http_client(_url, *, http_client):
-        yield object(), object(), None
+        yield object(), object()
 
     class _FakeClientSession:
         def __init__(self, _read_stream, _write_stream):
@@ -787,3 +787,83 @@ async def test_content_workflow_prepares_hitl_and_resumes_on_approval(monkeypatc
     assert resumed["hitl_approved"] is True
     assert resumed["execution_result"]["executed"] is True
     assert resumed["execution_result"]["action"]["tool_name"] == "draft_cms_post"
+
+
+async def test_qa_node_end_to_end_with_real_streamable_http_mcp_app(monkeypatch):
+    import httpx
+
+    import packages.core.db as core_db
+    import packages.rag.retriever as rag_retriever
+    from services.mcp_server import server as mcp_server
+
+    test_settings = Settings(
+        _env_file=None,
+        mcp_server_url="http://opspilot-mcp.local:8001/mcp",
+        mcp_auth_token="real-mcp-test-token",
+    )
+    monkeypatch.setattr(graph_mod, "get_settings", lambda: test_settings)
+    monkeypatch.setattr(mcp_server, "get_settings", lambda: test_settings)
+
+    async def _noop_dispose():
+        return None
+
+    monkeypatch.setattr(mcp_server, "dispose_engine", _noop_dispose)
+
+    @asynccontextmanager
+    async def _fake_db_session():
+        yield object()
+
+    class _FakeFactory:
+        def __call__(self):
+            return _fake_db_session()
+
+    searched_tenants: list[str] = []
+
+    async def _fake_hybrid_search(_db, *, query, tenant_id, role_scopes=None, top_k=5):
+        searched_tenants.append(tenant_id)
+        if tenant_id == "default":
+            return [
+                rag_retriever.RetrievedChunk(
+                    chunk_id="real-chunk-1",
+                    document_id="doc-1",
+                    doc_key="ops-handbook",
+                    title="Ops Handbook",
+                    content="Check ECS logs and MCP bearer auth.",
+                    rrf_score=0.92,
+                    metadata={},
+                )
+            ]
+        return []
+
+    monkeypatch.setattr(core_db, "get_session_factory", lambda: _FakeFactory())
+    monkeypatch.setattr(rag_retriever, "hybrid_search", _fake_hybrid_search)
+    monkeypatch.setattr(
+        graph_mod,
+        "generate_with_fallback",
+        lambda **_kwargs: SimpleNamespace(text="Check ECS logs [ops-handbook:real-chunk-1]."),
+    )
+    monkeypatch.setattr(graph_mod, "record_langfuse_generation", lambda **_kwargs: None)
+
+    mcp_app = mcp_server.create_http_app()
+
+    def _asgi_http_client(*, headers=None, **_kwargs):
+        return httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=mcp_app),
+            headers=headers or {},
+        )
+
+    monkeypatch.setattr(graph_mod, "create_mcp_http_client", _asgi_http_client)
+
+    async with mcp_app.router.lifespan_context(mcp_app):
+        result = await graph_mod.qa_node(
+            {
+                "tenant_id": "T0C1L21R0CU",
+                "sanitized_text": "How do I debug MCP auth?",
+                "thread_id": "real-streamable-http-test",
+            }
+        )
+
+    assert searched_tenants == ["T0C1L21R0CU", "default"]
+    assert result["retrieved_chunks"][0]["chunk_id"] == "real-chunk-1"
+    assert result["citations"] == ["ops-handbook:real-chunk-1"]
+    assert result["answer"] == "Check ECS logs [ops-handbook:real-chunk-1]."

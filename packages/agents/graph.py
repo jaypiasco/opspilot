@@ -224,7 +224,7 @@ async def qa_node(state: OpsPilotState) -> dict[str, Any]:
                     async with streamable_http_client(
                         settings.mcp_server_url,
                         http_client=http_client,
-                    ) as (read_stream, write_stream, _):
+                    ) as (read_stream, write_stream, *_):
                         async with ClientSession(read_stream, write_stream) as session:
                             await session.initialize()
                             result = await session.call_tool(
@@ -270,7 +270,15 @@ async def qa_node(state: OpsPilotState) -> dict[str, Any]:
                         }
                         for c in found
                     ]
-        except Exception:
+        except Exception as exc:
+            logger.warning(
+                "mcp_qa_search_failed thread_id=%s tenant_id=%s mcp_enabled=%s error_type=%s error=%s",
+                state.get("thread_id", "unknown"),
+                tenant_id,
+                bool(settings.mcp_server_url) if "settings" in locals() else False,
+                type(exc).__name__,
+                str(exc)[:300],
+            )
             chunks = []
 
     if not chunks:

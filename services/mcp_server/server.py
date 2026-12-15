@@ -6,6 +6,7 @@ import re
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi.responses import JSONResponse
@@ -18,6 +19,7 @@ try:
     from mcp.server.fastmcp import FastMCP
 except ImportError:
     from mcp.server.mcpserver import MCPServer as FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field
 
 from packages.core.config import get_settings
@@ -68,10 +70,43 @@ async def _mcp_health(_request: Request):
 
 
 def create_http_app():
-    token = get_settings().mcp_auth_token.strip()
+    settings = get_settings()
+    token = settings.mcp_auth_token.strip()
     if not token:
         raise RuntimeError("MCP_AUTH_TOKEN is required for streamable HTTP transport.")
-    http_app = mcp.streamable_http_app()
+    allowed_hosts = [
+        "127.0.0.1:*",
+        "localhost:*",
+        "[::1]:*",
+        "opspilot-mcp.local",
+        "opspilot-mcp.local:*",
+    ]
+    allowed_origins = [
+        "http://127.0.0.1:*",
+        "http://localhost:*",
+        "http://[::1]:*",
+        "http://opspilot-mcp.local",
+        "http://opspilot-mcp.local:*",
+    ]
+    if settings.mcp_server_url:
+        parsed_mcp = urlsplit(settings.mcp_server_url)
+        if parsed_mcp.hostname:
+            host_only = parsed_mcp.hostname
+            for candidate in (host_only, f"{host_only}:*"):
+                if candidate not in allowed_hosts:
+                    allowed_hosts.append(candidate)
+            scheme = parsed_mcp.scheme or "http"
+            for origin_candidate in (f"{scheme}://{host_only}", f"{scheme}://{host_only}:*"):
+                if origin_candidate not in allowed_origins:
+                    allowed_origins.append(origin_candidate)
+
+    http_app = mcp.streamable_http_app(
+        transport_security=TransportSecuritySettings(
+            enable_dns_rebinding_protection=True,
+            allowed_hosts=allowed_hosts,
+            allowed_origins=allowed_origins,
+        )
+    )
     http_app.add_middleware(MCPBearerAuthMiddleware, token=token)
     http_app.add_route("/health", _mcp_health, methods=["GET"])
     mcp_lifespan = http_app.router.lifespan_context
