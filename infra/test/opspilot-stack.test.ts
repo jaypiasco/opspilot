@@ -83,7 +83,7 @@ describe("OpsPilotStack", () => {
     template.hasResourceProperties("AWS::RDS::DBInstance", {
       DBInstanceClass: "db.t4g.micro",
       Engine: "postgres",
-      EngineVersion: "17.2",
+      EngineVersion: "17",
       MultiAZ: true,
       PubliclyAccessible: false,
       StorageEncrypted: true,

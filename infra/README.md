@@ -33,7 +33,7 @@ PostgreSQL ingress from their own security group; the database is not public.
 The MCP `/health` endpoint performs a database readiness probe and is used by
 the ECS container health check; protocol requests require `MCP_AUTH_TOKEN`.
 
-RDS is PostgreSQL 17.2, `db.t4g.micro`, Multi-AZ, encrypted, 20-GiB initial
+RDS is PostgreSQL 17, `db.t4g.micro`, Multi-AZ, encrypted, 20-GiB initial
 storage with 100-GiB autoscaling ceiling, seven-day backups, and deletion
 protection. ECS receives `DATABASE_HOST`, `DATABASE_PORT`,
 `DATABASE_NAME=opspilot`, and `DATABASE_USER`/`DATABASE_PASSWORD` from the
