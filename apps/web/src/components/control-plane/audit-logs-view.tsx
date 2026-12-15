@@ -33,7 +33,7 @@ function outcomeBadge(outcome: string) {
     return (
       <Badge
         variant="outline"
-        className="border-emerald-200 bg-emerald-50 font-mono text-[11px] text-emerald-700"
+        className="rounded-sm border-[#c5d9cd] bg-[#ebf2ee] font-mono text-[10px] uppercase tracking-[0.08em] text-[#2b5b45]"
       >
         {outcome}
       </Badge>
@@ -43,14 +43,17 @@ function outcomeBadge(outcome: string) {
     return (
       <Badge
         variant="outline"
-        className="border-rose-200 bg-rose-50 font-mono text-[11px] text-rose-700"
+        className="rounded-sm border-[#e8b4b4] bg-[#fdf2f2] font-mono text-[10px] uppercase tracking-[0.08em] text-[#ba1a1a]"
       >
         {outcome}
       </Badge>
     );
   }
   return (
-    <Badge variant="outline" className="font-mono text-[11px]">
+    <Badge
+      variant="outline"
+      className="rounded-sm font-mono text-[10px] uppercase tracking-[0.08em]"
+    >
       {outcome}
     </Badge>
   );
@@ -95,12 +98,16 @@ export function AuditLogsView({ logs }: AuditLogsViewProps) {
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative w-64">
-            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+            <Search
+              className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground"
+              aria-hidden="true"
+            />
             <Input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search actor, event, action..."
-              className="h-8 bg-card pl-8 text-xs"
+              aria-label="Search audit events"
+              placeholder="Search actor, event, action…"
+              className="h-8 bg-card pl-8 text-xs shadow-none"
             />
           </div>
 
@@ -123,10 +130,10 @@ export function AuditLogsView({ logs }: AuditLogsViewProps) {
       {filtered.length === 0 ? (
         <Card className="border-border bg-card shadow-none">
           <CardContent className="flex flex-col items-center justify-center py-14 text-center">
-            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-600">
-              <ShieldAlert className="h-5 w-5" />
+            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-sm border border-border bg-secondary text-muted-foreground">
+              <ShieldAlert className="h-5 w-5" aria-hidden="true" />
             </div>
-            <p className="text-sm font-medium text-foreground">
+            <p className="font-serif text-lg font-normal text-foreground">
               No audit events recorded
             </p>
             <p className="mt-1 max-w-sm text-xs text-muted-foreground">
@@ -139,20 +146,20 @@ export function AuditLogsView({ logs }: AuditLogsViewProps) {
           <Card className="border-border bg-card shadow-none lg:col-span-8">
             <Table>
               <TableHeader>
-                <TableRow className="bg-slate-50/80 hover:bg-slate-50/80">
-                  <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <TableRow className="bg-secondary/70 hover:bg-secondary/70">
+                  <TableHead className="micro-label text-[10px] text-muted-foreground">
                     Event Type
                   </TableHead>
-                  <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <TableHead className="micro-label text-[10px] text-muted-foreground">
                     Action
                   </TableHead>
-                  <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <TableHead className="micro-label text-[10px] text-muted-foreground">
                     Actor
                   </TableHead>
-                  <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <TableHead className="micro-label text-[10px] text-muted-foreground">
                     Time
                   </TableHead>
-                  <TableHead className="text-right text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <TableHead className="micro-label text-right text-[10px] text-muted-foreground">
                     Outcome
                   </TableHead>
                 </TableRow>
@@ -166,14 +173,14 @@ export function AuditLogsView({ logs }: AuditLogsViewProps) {
                       onClick={() => setSelectedId(log.id)}
                       className={`cursor-pointer transition-colors ${
                         isSelected
-                          ? "bg-emerald-50/60 hover:bg-emerald-50/80"
-                          : "hover:bg-slate-50"
+                          ? "bg-[#ebf2ee] hover:bg-[#e1ece5]"
+                          : "hover:bg-secondary/40"
                       }`}
                     >
                       <TableCell className="py-3 font-mono text-xs font-medium text-foreground">
                         {log.event_type}
                       </TableCell>
-                      <TableCell className="py-3 text-xs text-slate-700">
+                      <TableCell className="py-3 text-xs text-foreground/85">
                         {log.action}
                       </TableCell>
                       <TableCell className="py-3 text-xs text-muted-foreground">
@@ -217,8 +224,8 @@ export function AuditLogsView({ logs }: AuditLogsViewProps) {
                   <span className="text-xs font-medium text-muted-foreground">
                     Event Details
                   </span>
-                  <ScrollArea className="max-h-72 rounded-md border border-border bg-slate-50">
-                    <pre className="p-3 font-mono text-xs leading-relaxed text-slate-800">
+                  <ScrollArea className="max-h-72 rounded-sm border border-border bg-secondary/60">
+                    <pre className="p-3 font-mono text-xs leading-relaxed text-foreground">
                       {JSON.stringify(selectedLog.details ?? {}, null, 2)}
                     </pre>
                   </ScrollArea>

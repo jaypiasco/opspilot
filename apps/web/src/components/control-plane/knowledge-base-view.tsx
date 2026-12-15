@@ -145,13 +145,16 @@ export function KnowledgeBaseView({ token }: KnowledgeBaseViewProps) {
                 Hybrid RAG Search (pgvector + BM25 RRF)
               </Label>
               <div className="relative">
-                <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                <Search
+                  className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground"
+                  aria-hidden="true"
+                />
                 <Input
                   id="kb-query"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Query runbooks, policies, incident playbooks..."
-                  className="pl-9"
+                  placeholder="Query runbooks, policies, incident playbooks…"
+                  className="pl-9 shadow-none"
                 />
               </div>
             </div>
@@ -181,7 +184,7 @@ export function KnowledgeBaseView({ token }: KnowledgeBaseViewProps) {
             </div>
 
             <Button type="submit" disabled={isSearching || !query.trim()}>
-              {isSearching ? "Searching..." : "Search KB"}
+              {isSearching ? "Searching…" : "Search KB"}
             </Button>
 
             <Button
@@ -208,10 +211,10 @@ export function KnowledgeBaseView({ token }: KnowledgeBaseViewProps) {
       {!hasSearched ? (
         <Card className="border-border bg-card shadow-none">
           <CardContent className="flex flex-col items-center justify-center py-14 text-center">
-            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
-              <BookOpen className="h-5 w-5" />
+            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-sm border border-[#c5d9cd] bg-[#ebf2ee] text-[#2b5b45]">
+              <BookOpen className="h-5 w-5" aria-hidden="true" />
             </div>
-            <p className="text-sm font-medium text-foreground">
+            <p className="font-serif text-lg font-normal text-foreground">
               Search or ingest knowledge documents
             </p>
             <p className="mt-1 max-w-md text-xs text-muted-foreground">
@@ -242,14 +245,14 @@ export function KnowledgeBaseView({ token }: KnowledgeBaseViewProps) {
                   </div>
                   <Badge
                     variant="outline"
-                    className="border-emerald-200 bg-emerald-50 font-mono text-[11px] text-emerald-700 tabular-nums"
+                    className="rounded-sm border-[#c5d9cd] bg-[#ebf2ee] font-mono text-[11px] text-[#2b5b45] tabular-nums"
                   >
                     RRF {chunk.rrf_score.toFixed(4)}
                   </Badge>
                 </div>
               </CardHeader>
               <CardContent>
-                <p className="whitespace-pre-wrap text-xs leading-relaxed text-slate-700">
+                <p className="whitespace-pre-wrap text-xs leading-relaxed text-foreground/85">
                   {chunk.content}
                 </p>
               </CardContent>
@@ -339,7 +342,7 @@ export function KnowledgeBaseView({ token }: KnowledgeBaseViewProps) {
                   value={docContent}
                   onChange={(e) => setDocContent(e.target.value)}
                   rows={7}
-                  placeholder="Paste markdown or plain text runbook content..."
+                  placeholder="Paste markdown or plain text runbook content…"
                 />
               </TabsContent>
 
@@ -377,7 +380,7 @@ export function KnowledgeBaseView({ token }: KnowledgeBaseViewProps) {
                   Close
                 </Button>
                 <Button type="submit" disabled={isIngesting}>
-                  {isIngesting ? "Ingesting..." : "Ingest Document"}
+                  {isIngesting ? "Ingesting…" : "Ingest Document"}
                 </Button>
               </DialogFooter>
             </form>

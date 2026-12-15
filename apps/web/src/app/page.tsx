@@ -9,7 +9,6 @@ import {
   Play,
   RefreshCw,
   ShieldAlert,
-  ShieldCheck,
   Sparkles,
   User,
   X,
@@ -18,7 +17,7 @@ import { AuditLogsView } from "@/components/control-plane/audit-logs-view";
 import { HitlQueueView } from "@/components/control-plane/hitl-queue-view";
 import { KnowledgeBaseView } from "@/components/control-plane/knowledge-base-view";
 import { KpiStrip } from "@/components/control-plane/kpi-strip";
-import { LoginScreen } from "@/components/control-plane/login-screen";
+import { LandingPage } from "@/components/control-plane/landing-page";
 import { ShadowEvalsView } from "@/components/control-plane/shadow-evals-view";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -29,7 +28,6 @@ import {
   drainQueue,
   fetchDashboardData,
   fetchHealth,
-  loginOperator,
   submitHitlDecision,
   type AuditLog,
   type ControlPlaneMetrics,
@@ -86,7 +84,6 @@ const NAV_ITEMS: {
 export default function ControlPlanePage() {
   const [token, setToken] = useState<string>("");
   const [operatorName, setOperatorName] = useState<string>("admin");
-  const [authError, setAuthError] = useState<string>("");
   const [isLoggingIn, setIsLoggingIn] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<NavTab>("hitl");
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
@@ -140,7 +137,10 @@ export default function ControlPlanePage() {
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
           handleSignOut();
-          setAuthError("Session expired. Please sign in again.");
+          setBanner({
+            type: "error",
+            text: "Session expired. Please sign in again.",
+          });
           return;
         }
         setBanner({
@@ -195,15 +195,19 @@ export default function ControlPlanePage() {
             sessionStorage.setItem("opspilot_user", username);
             setOperatorName(username);
             setToken(tokens.id_token);
-            setAuthError("");
+            setBanner(null);
             await loadDashboard(tokens.id_token);
           } catch (err) {
             clearCallbackUrl();
             clearCognitoSession();
             if (!active) return;
-            setAuthError(
-              err instanceof Error ? err.message : "Failed to verify Google sign-in."
-            );
+            setBanner({
+              type: "error",
+              text:
+                err instanceof Error
+                  ? err.message
+                  : "Failed to verify Google sign-in.",
+            });
           }
           return;
         }
@@ -226,26 +230,6 @@ export default function ControlPlanePage() {
       active = false;
     };
   }, [checkHealth, loadDashboard]);
-
-  async function handleLocalLogin(username: string, password: string) {
-    setAuthError("");
-    setIsLoggingIn(true);
-    try {
-      const data = await loginOperator(username, password);
-      sessionStorage.setItem("opspilot_jwt", data.access_token);
-      sessionStorage.setItem("opspilot_user", data.username);
-      setOperatorName(data.username);
-      setToken(data.access_token);
-      setBanner(null);
-      await loadDashboard(data.access_token);
-    } catch (err) {
-      setAuthError(
-        err instanceof Error ? err.message : "Unable to reach FastAPI backend."
-      );
-    } finally {
-      setIsLoggingIn(false);
-    }
-  }
 
   async function handleDecision(
     id: string,
@@ -287,13 +271,26 @@ export default function ControlPlanePage() {
   }
 
   if (!token) {
-    return (
-      <LoginScreen
-        authError={authError}
-        onLocalLogin={handleLocalLogin}
-        isSubmitting={isLoggingIn}
-      />
-    );
+    if (isLoggingIn) {
+      return (
+        <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4 text-center">
+          <img
+            src="/opspilot-icon.png"
+            alt="OpsPilot"
+            width={40}
+            height={40}
+            className="mb-4 h-10 w-10 rounded-sm border border-border object-cover"
+          />
+          <p className="font-serif text-xl text-foreground">
+            Verifying operator session…
+          </p>
+          <p className="mt-1 micro-label text-muted-foreground">
+            OPSPILOT CONTROL PLANE
+          </p>
+        </div>
+      );
+    }
+    return <LandingPage health={health} healthError={healthError} />;
   }
 
   const pendingCount = hitlItems.filter((i) => i.status === "pending").length;
@@ -306,14 +303,20 @@ export default function ControlPlanePage() {
         {/* Brand */}
         <div className="flex items-center justify-between px-2">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground">
-              <ShieldCheck className="h-4 w-4" />
-            </div>
+            <img
+              src="/opspilot-icon.png"
+              alt="OpsPilot"
+              width={32}
+              height={32}
+              className="h-8 w-8 rounded-sm border border-border object-cover"
+            />
             <div>
-              <p className="text-sm font-semibold tracking-tight text-foreground">
+              <p className="font-serif text-base font-medium leading-tight tracking-tight text-foreground">
                 OpsPilot
               </p>
-              <p className="text-[11px] text-muted-foreground">Control Plane</p>
+              <p className="micro-label text-[9px] text-muted-foreground" translate="no">
+                Control Plane
+              </p>
             </div>
           </div>
           <Button
@@ -324,29 +327,32 @@ export default function ControlPlanePage() {
             onClick={() => setMobileNavOpen(false)}
             aria-label="Close navigation"
           >
-            <X className="h-4 w-4" />
+            <X className="h-4 w-4" aria-hidden="true" />
           </Button>
         </div>
 
         {/* Live Status */}
-        <div className="flex items-center justify-between rounded-md border border-border bg-slate-50/80 px-2.5 py-1.5 text-xs">
+        <div className="flex items-center justify-between rounded-sm border border-border bg-card px-2.5 py-1.5 text-xs">
           <span className="flex items-center gap-1.5 font-medium text-foreground">
             <span
               className={`h-2 w-2 rounded-full ${
                 healthError
-                  ? "bg-rose-500"
+                  ? "bg-[#ba1a1a]"
                   : dbConnected
-                    ? "bg-emerald-500"
-                    : "bg-amber-500"
+                    ? "bg-[#2b5b45]"
+                    : "bg-[#b45309]"
               }`}
+              aria-hidden="true"
             />
-            {healthError
-              ? "API Offline"
-              : dbConnected
-                ? "Live"
-                : "DB Degraded"}
+            <span className="micro-label text-[10px]">
+              {healthError
+                ? "API Offline"
+                : dbConnected
+                  ? "System Live"
+                  : "DB Degraded"}
+            </span>
           </span>
-          <span className="font-mono text-[11px] text-muted-foreground">v0.1.0</span>
+          <span className="font-mono text-[10px] text-muted-foreground">v0.1.0</span>
         </div>
 
         {/* Navigation */}
@@ -361,10 +367,10 @@ export default function ControlPlanePage() {
                   setActiveTab(id);
                   setMobileNavOpen(false);
                 }}
-                className={`flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-sm font-medium transition-colors ${
+                className={`flex w-full items-center justify-between rounded-sm border px-2.5 py-2 text-left text-sm font-medium transition-colors ${
                   active
-                    ? "bg-emerald-50 text-emerald-900"
-                    : "text-muted-foreground hover:bg-slate-100 hover:text-foreground"
+                    ? "border-[#c5d9cd] bg-[#ebf2ee] text-[#10432f]"
+                    : "border-transparent text-muted-foreground hover:bg-card hover:text-foreground"
                 }`}
               >
                 <span className="flex items-center gap-2.5">
@@ -372,13 +378,14 @@ export default function ControlPlanePage() {
                     className={`h-4 w-4 ${
                       active ? "text-primary" : "text-muted-foreground"
                     }`}
+                    aria-hidden="true"
                   />
                   {label}
                 </span>
                 {id === "hitl" && pendingCount > 0 && (
                   <Badge
                     variant="outline"
-                    className="border-amber-200 bg-amber-50 px-1.5 py-0 text-[11px] font-semibold text-amber-800 tabular-nums"
+                    className="rounded-sm border-[#e6c9a2] bg-[#fdf6ec] px-1.5 py-0 font-mono text-[10px] font-semibold text-[#b45309] tabular-nums"
                   >
                     {pendingCount}
                   </Badge>
@@ -440,21 +447,21 @@ export default function ControlPlanePage() {
       {/* Main Content */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Top Header */}
-        <header className="sticky top-0 z-20 border-b border-border bg-card/95 backdrop-blur-xs">
+        <header className="sticky top-0 z-20 border-b border-border bg-background">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
             <div className="flex items-center gap-3">
               <Button
                 type="button"
                 variant="outline"
                 size="icon"
-                className="h-8 w-8 md:hidden"
+                className="h-8 w-8 shadow-none md:hidden"
                 onClick={() => setMobileNavOpen(true)}
                 aria-label="Open navigation"
               >
-                <Menu className="h-4 w-4" />
+                <Menu className="h-4 w-4" aria-hidden="true" />
               </Button>
               <div>
-                <h1 className="text-base font-semibold tracking-tight text-foreground sm:text-lg">
+                <h1 className="font-serif text-xl font-normal tracking-tight text-foreground text-balance sm:text-2xl">
                   {activeMeta.title}
                 </h1>
                 <p className="text-xs text-muted-foreground">
@@ -473,38 +480,42 @@ export default function ControlPlanePage() {
                   loadDashboard(token);
                   checkHealth();
                 }}
-                className="h-8 bg-card text-xs"
+                className="h-8 border-border bg-card text-xs shadow-none hover:bg-secondary"
               >
                 <RefreshCw
                   className={`mr-1.5 h-3.5 w-3.5 ${isRefreshing ? "animate-spin" : ""}`}
+                  aria-hidden="true"
                 />
-                Refresh
+                {isRefreshing ? "Refreshing…" : "Refresh"}
               </Button>
 
               <Button
                 type="button"
-                variant="outline"
                 size="sm"
                 disabled={isDraining}
                 onClick={handleDrain}
-                className="h-8 border-emerald-200 bg-emerald-50/70 text-xs font-medium text-emerald-800 hover:bg-emerald-100"
+                className="h-8 bg-primary text-xs font-medium text-primary-foreground shadow-none hover:bg-[#1f4f3a]"
               >
-                <Play className="mr-1.5 h-3.5 w-3.5" />
-                {isDraining ? "Draining..." : "Drain Queue"}
+                <Play className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                {isDraining ? "Draining…" : "Drain Queue"}
               </Button>
             </div>
           </div>
         </header>
 
         {/* Main Workspace */}
-        <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-6 sm:px-6">
+        <main
+          id="main-content"
+          className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-6 sm:px-6"
+        >
           {banner && (
             <Alert
               variant={banner.type === "error" ? "destructive" : "default"}
+              aria-live="polite"
               className={
                 banner.type === "error"
-                  ? "border-rose-200 bg-rose-50 text-rose-800"
-                  : "border-emerald-200 bg-emerald-50 text-emerald-900"
+                  ? "border-[#e8b4b4] bg-[#fdf2f2] text-[#93000a] shadow-none"
+                  : "border-[#c5d9cd] bg-[#ebf2ee] text-[#10432f] shadow-none"
               }
             >
               <AlertDescription className="flex items-center justify-between text-xs">
