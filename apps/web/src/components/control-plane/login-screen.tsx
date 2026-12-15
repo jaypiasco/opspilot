@@ -1,10 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { AlertCircle, Loader2, ShieldCheck } from "lucide-react";
+import Link from "next/link";
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  Lock,
+  Loader2,
+  ShieldCheck,
+  Sparkles,
+  Terminal,
+} from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
@@ -15,6 +24,27 @@ interface LoginScreenProps {
   onLocalLogin?: (username: string, password: string) => Promise<void>;
   isSubmitting?: boolean;
 }
+
+const TELEMETRY_PILLARS = [
+  {
+    code: "01 / GOVERNANCE",
+    label: "Human-in-the-Loop",
+    detail: "Inspect, edit, and sign off on interrupted LangGraph tool calls.",
+    icon: ShieldCheck,
+  },
+  {
+    code: "02 / EVALUATION",
+    label: "Shadow Model Evals",
+    detail: "Side-by-side latency, token spend, and quality scoring.",
+    icon: Sparkles,
+  },
+  {
+    code: "03 / AUDIT TRAIL",
+    label: "Immutable Security Log",
+    detail: "Deterministic record of PII masking, policy gates, and decisions.",
+    icon: Terminal,
+  },
+];
 
 export function LoginScreen({
   authError,
@@ -50,30 +80,109 @@ export function LoginScreen({
   const displayError = googleError || authError;
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4 py-12">
-      <div className="w-full max-w-sm space-y-6">
-        <div className="flex flex-col items-center text-center">
-          <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-lg border border-border bg-card shadow-xs">
-            <ShieldCheck className="h-5 w-5 text-primary" />
-          </div>
-          <h1 className="text-lg font-semibold tracking-tight text-foreground">
-            Sign in to OpsPilot
-          </h1>
+    <div className="min-h-screen bg-background text-foreground lg:grid lg:grid-cols-12">
+      {/* Left Editorial Column */}
+      <div className="flex flex-col justify-between border-b border-border px-6 py-8 sm:px-12 lg:col-span-7 lg:border-b-0 lg:border-r lg:px-16 lg:py-12">
+        <div className="flex items-center justify-between">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-3 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
+          >
+            <img
+              src="/opspilot-icon.png"
+              alt="OpsPilot"
+              width={32}
+              height={32}
+              className="h-8 w-8 rounded-sm border border-border object-cover"
+            />
+            <div className="flex items-baseline gap-2">
+              <span className="font-serif text-xl font-medium tracking-tight text-foreground">
+                OpsPilot
+              </span>
+              <span className="micro-label text-muted-foreground" translate="no">
+                CONTROL PLANE
+              </span>
+            </div>
+          </Link>
+
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.12em] text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            Overview
+          </Link>
         </div>
 
-        <Card className="border-border bg-card shadow-xs">
-          <CardContent className="space-y-4 pt-6">
+        <div className="my-12 max-w-xl space-y-6 lg:my-0">
+          <p className="micro-label text-primary">
+            OPERATOR AUTHENTICATION &amp; ACCESS
+          </p>
+          <h1 className="font-serif text-4xl font-normal leading-[1.12] tracking-[-0.02em] text-foreground text-balance sm:text-5xl">
+            Calm authority for autonomous operations.
+          </h1>
+          <p className="max-w-lg text-base leading-relaxed text-muted-foreground">
+            Sign in to review pending tool interventions, compare shadow model
+            telemetry, and audit security gate decisions across your
+            production workflows.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 border-t border-border pt-8 sm:grid-cols-3">
+          {TELEMETRY_PILLARS.map(({ code, label, detail, icon: Icon }) => (
+            <div key={code} className="space-y-1.5">
+              <div className="flex items-center gap-1.5">
+                <Icon className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                <span className="micro-label text-[10px] text-muted-foreground">
+                  {code}
+                </span>
+              </div>
+              <p className="text-sm font-medium text-foreground">{label}</p>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {detail}
+              </p>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Right Authentication Surface */}
+      <main
+        id="main-content"
+        className="flex flex-col justify-center bg-secondary/70 px-6 py-12 sm:px-12 lg:col-span-5 lg:px-14"
+      >
+        <div className="mx-auto w-full max-w-sm space-y-6">
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <Lock className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+              <span className="micro-label text-muted-foreground">
+                OPERATOR SESSION
+              </span>
+            </div>
+            <h2 className="font-serif text-2xl font-normal tracking-tight text-foreground">
+              Sign in to OpsPilot
+            </h2>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Authenticate with your organization SSO or authorized operator
+              credentials.
+            </p>
+          </div>
+
+          <div className="space-y-5 rounded-md border border-border bg-card p-6 shadow-none">
             <Button
               type="button"
               variant="outline"
-              className="w-full bg-card font-medium text-foreground hover:bg-slate-50"
+              className="h-10 w-full border-border bg-background font-medium text-foreground shadow-none hover:bg-secondary"
               onClick={handleGoogleSignIn}
               disabled={!cognitoConfigured || isGoogleLoading || isSubmitting}
             >
               {isGoogleLoading || isSubmitting ? (
                 <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  {isGoogleLoading ? "Redirecting..." : "Logging in..."}
+                  <Loader2
+                    className="mr-2 h-4 w-4 animate-spin"
+                    aria-hidden="true"
+                  />
+                  {isGoogleLoading ? "Redirecting…" : "Verifying session…"}
                 </>
               ) : (
                 <>
@@ -105,14 +214,17 @@ export function LoginScreen({
             </Button>
 
             {isSubmitting && !isGoogleLoading && (
-              <p className="text-center text-xs text-muted-foreground">
-                Waking up backend &amp; verifying session...
+              <p
+                aria-live="polite"
+                className="text-center font-mono text-[11px] text-muted-foreground"
+              >
+                Waking up backend &amp; verifying session…
               </p>
             )}
 
             {!cognitoConfigured && (
               <p className="text-xs text-muted-foreground">
-                Google sign-in is not configured for this deployment.
+                Google SSO is not configured for this deployment.
               </p>
             )}
 
@@ -120,51 +232,101 @@ export function LoginScreen({
               <>
                 <div className="relative flex items-center py-0.5">
                   <Separator className="flex-1" />
-                  <span className="px-2.5 text-[11px] uppercase tracking-wider text-muted-foreground">
-                    local development
+                  <span className="micro-label px-2.5 text-[10px] text-muted-foreground">
+                    Local Operator
                   </span>
                   <Separator className="flex-1" />
                 </div>
-                <form onSubmit={handleLocalSubmit} className="space-y-3.5">
+
+                <form onSubmit={handleLocalSubmit} className="space-y-4">
                   <div className="space-y-1.5">
-                    <Label htmlFor="operator-username">Username</Label>
+                    <Label
+                      htmlFor="operator-username"
+                      className="micro-label text-[10px] text-muted-foreground"
+                    >
+                      Username
+                    </Label>
                     <Input
                       id="operator-username"
+                      name="username"
                       type="text"
                       autoComplete="username"
+                      spellCheck={false}
                       required
                       value={username}
                       onChange={(event) => setUsername(event.target.value)}
-                      placeholder="Enter username"
+                      placeholder="admin…"
+                      className="h-9 bg-background shadow-none"
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="operator-password">Password</Label>
+                    <Label
+                      htmlFor="operator-password"
+                      className="micro-label text-[10px] text-muted-foreground"
+                    >
+                      Password
+                    </Label>
                     <Input
                       id="operator-password"
+                      name="password"
                       type="password"
                       autoComplete="current-password"
                       required
                       value={password}
                       onChange={(event) => setPassword(event.target.value)}
+                      placeholder="••••••••"
+                      className="h-9 bg-background shadow-none"
                     />
                   </div>
-                  <Button type="submit" className="w-full" disabled={isSubmitting}>
-                    {isSubmitting ? "Signing in..." : "Sign In"}
+                  <Button
+                    type="submit"
+                    className="h-9 w-full bg-primary text-primary-foreground shadow-none hover:bg-[#1f4f3a]"
+                    disabled={isSubmitting}
+                  >
+                    {isSubmitting ? (
+                      <>
+                        <Loader2
+                          className="mr-2 h-3.5 w-3.5 animate-spin"
+                          aria-hidden="true"
+                        />
+                        Signing in…
+                      </>
+                    ) : (
+                      <>
+                        Sign In
+                        <ArrowRight
+                          className="ml-2 h-3.5 w-3.5"
+                          aria-hidden="true"
+                        />
+                      </>
+                    )}
                   </Button>
                 </form>
               </>
             )}
 
             {displayError && (
-              <Alert variant="destructive" className="border-rose-200 bg-rose-50 text-rose-800">
-                <AlertCircle className="h-4 w-4 text-rose-600" />
-                <AlertDescription className="text-xs">{displayError}</AlertDescription>
+              <Alert
+                variant="destructive"
+                aria-live="polite"
+                className="border-[#e8b4b4] bg-[#fdf2f2] text-[#93000a] shadow-none"
+              >
+                <AlertCircle
+                  className="h-4 w-4 text-[#ba1a1a]"
+                  aria-hidden="true"
+                />
+                <AlertDescription className="text-xs">
+                  {displayError}
+                </AlertDescription>
               </Alert>
             )}
-          </CardContent>
-        </Card>
-      </div>
+          </div>
+
+          <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+            OpsPilot Control Plane · v0.1.0 · Zero-Trust Session
+          </p>
+        </div>
+      </main>
     </div>
   );
 }

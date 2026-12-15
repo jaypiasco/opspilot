@@ -120,7 +120,7 @@ function statusBadge(status: string) {
       return (
         <Badge
           variant="outline"
-          className="border-amber-200 bg-amber-50 text-amber-800 capitalize"
+          className="rounded-sm border-[#e6c9a2] bg-[#fdf6ec] font-mono text-[10px] uppercase tracking-[0.08em] text-[#b45309]"
         >
           Pending
         </Badge>
@@ -129,7 +129,7 @@ function statusBadge(status: string) {
       return (
         <Badge
           variant="outline"
-          className="border-emerald-200 bg-emerald-50 text-emerald-700 capitalize"
+          className="rounded-sm border-[#c5d9cd] bg-[#ebf2ee] font-mono text-[10px] uppercase tracking-[0.08em] text-[#2b5b45]"
         >
           Approved
         </Badge>
@@ -138,7 +138,7 @@ function statusBadge(status: string) {
       return (
         <Badge
           variant="outline"
-          className="border-rose-200 bg-rose-50 text-rose-700 capitalize"
+          className="rounded-sm border-[#e8b4b4] bg-[#fdf2f2] font-mono text-[10px] uppercase tracking-[0.08em] text-[#ba1a1a]"
         >
           Rejected
         </Badge>
@@ -341,12 +341,16 @@ export function HitlQueueView({ items, onDecision }: HitlQueueViewProps) {
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative w-56 sm:w-64">
-            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+            <Search
+              className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground"
+              aria-hidden="true"
+            />
             <Input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search tool, thread ID, payload..."
-              className="h-8 bg-card pl-8 text-xs"
+              aria-label="Search HITL approvals"
+              placeholder="Search tool, thread ID, payload…"
+              className="h-8 bg-card pl-8 text-xs shadow-none"
             />
           </div>
 
@@ -376,10 +380,10 @@ export function HitlQueueView({ items, onDecision }: HitlQueueViewProps) {
       {filteredItems.length === 0 ? (
         <Card className="border-border bg-card shadow-none">
           <CardContent className="flex flex-col items-center justify-center py-14 text-center">
-            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
-              <ShieldCheck className="h-5 w-5" />
+            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-sm border border-[#c5d9cd] bg-[#ebf2ee] text-[#2b5b45]">
+              <ShieldCheck className="h-5 w-5" aria-hidden="true" />
             </div>
-            <p className="text-sm font-medium text-foreground">
+            <p className="font-serif text-lg font-normal text-foreground">
               No matching HITL approvals
             </p>
             <p className="mt-1 max-w-sm text-xs text-muted-foreground">
@@ -395,17 +399,17 @@ export function HitlQueueView({ items, onDecision }: HitlQueueViewProps) {
           <Card className="border-border bg-card shadow-none lg:col-span-7">
             <Table>
               <TableHeader>
-                <TableRow className="bg-slate-50/80 hover:bg-slate-50/80">
-                  <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <TableRow className="bg-secondary/70 hover:bg-secondary/70">
+                  <TableHead className="micro-label text-[10px] text-muted-foreground">
                     Tool &amp; Thread ID
                   </TableHead>
-                  <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <TableHead className="micro-label text-[10px] text-muted-foreground">
                     Tenant
                   </TableHead>
-                  <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <TableHead className="micro-label text-[10px] text-muted-foreground">
                     Created
                   </TableHead>
-                  <TableHead className="text-right text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <TableHead className="micro-label text-right text-[10px] text-muted-foreground">
                     Status
                   </TableHead>
                 </TableRow>
@@ -419,8 +423,8 @@ export function HitlQueueView({ items, onDecision }: HitlQueueViewProps) {
                       onClick={() => setSelectedId(item.id)}
                       className={`cursor-pointer transition-colors ${
                         isSelected
-                          ? "bg-emerald-50/60 hover:bg-emerald-50/80"
-                          : "hover:bg-slate-50"
+                          ? "bg-[#ebf2ee] hover:bg-[#e1ece5]"
+                          : "hover:bg-secondary/40"
                       }`}
                     >
                       <TableCell className="py-3">
@@ -512,8 +516,8 @@ export function HitlQueueView({ items, onDecision }: HitlQueueViewProps) {
                     </Button>
                   </div>
 
-                  <ScrollArea className="max-h-72 rounded-md border border-border bg-slate-50">
-                    <pre className="p-3 font-mono text-xs leading-relaxed text-slate-800">
+                  <ScrollArea className="max-h-72 rounded-sm border border-border bg-secondary/60">
+                    <pre className="p-3 font-mono text-xs leading-relaxed text-foreground">
                       {JSON.stringify(
                         selectedItem.edited_payload ??
                           normalizeToolPayload(
@@ -528,7 +532,7 @@ export function HitlQueueView({ items, onDecision }: HitlQueueViewProps) {
                 </div>
 
                 {selectedItem.status !== "pending" && (
-                  <div className="rounded-md border border-border bg-slate-50 px-3 py-2.5 text-xs text-muted-foreground space-y-1">
+                  <div className="space-y-1 rounded-sm border border-border bg-secondary/60 px-3 py-2.5 text-xs text-muted-foreground">
                     <div>
                       <span className="font-medium text-foreground">Decision:</span>{" "}
                       <span className="capitalize">{selectedItem.status}</span>
@@ -557,9 +561,9 @@ export function HitlQueueView({ items, onDecision }: HitlQueueViewProps) {
                         setRejectItem(selectedItem);
                         setRejectReason("");
                       }}
-                      className="border-rose-200 text-rose-700 hover:bg-rose-50 hover:text-rose-800"
+                      className="border-[#e8b4b4] text-[#ba1a1a] hover:bg-[#fdf2f2] hover:text-[#93000a]"
                     >
-                      <XCircle className="mr-1.5 h-3.5 w-3.5" />
+                      <XCircle className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
                       Reject
                     </Button>
 
@@ -570,7 +574,7 @@ export function HitlQueueView({ items, onDecision }: HitlQueueViewProps) {
                       disabled={submittingId === selectedItem.id}
                       onClick={() => openEditDialog(selectedItem)}
                     >
-                      <FilePenLine className="mr-1.5 h-3.5 w-3.5" />
+                      <FilePenLine className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
                       Edit &amp; Approve
                     </Button>
 
@@ -580,8 +584,8 @@ export function HitlQueueView({ items, onDecision }: HitlQueueViewProps) {
                       disabled={submittingId === selectedItem.id}
                       onClick={() => handleQuickApprove(selectedItem)}
                     >
-                      <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
-                      {submittingId === selectedItem.id ? "Approving..." : "Approve"}
+                      <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                      {submittingId === selectedItem.id ? "Approving…" : "Approve"}
                     </Button>
                   </div>
                 )}
