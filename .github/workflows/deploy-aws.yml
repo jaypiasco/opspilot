@@ -139,11 +139,16 @@ jobs:
               --query taskDefinition.taskDefinitionArn \
               --output text
           }
-          echo "api=$(register_task_definition opspilot-api api "${API_REPOSITORY}:${GITHUB_SHA}")" >> "$GITHUB_OUTPUT"
-          echo "worker=$(register_task_definition opspilot-worker worker "${API_REPOSITORY}:${GITHUB_SHA}")" >> "$GITHUB_OUTPUT"
-          echo "mcp=$(register_task_definition opspilot-mcp mcp "${MCP_REPOSITORY}:${GITHUB_SHA}")" >> "$GITHUB_OUTPUT"
-          echo "web=$(register_task_definition opspilot-web web "${WEB_REPOSITORY}:${GITHUB_SHA}")" >> "$GITHUB_OUTPUT"
-          echo "migration=$(register_task_definition opspilot-migration migration "${API_REPOSITORY}:${GITHUB_SHA}")" >> "$GITHUB_OUTPUT"
+          api_td="$(register_task_definition opspilot-api api "${API_REPOSITORY}:${GITHUB_SHA}")"
+          worker_td="$(register_task_definition opspilot-worker worker "${API_REPOSITORY}:${GITHUB_SHA}")"
+          mcp_td="$(register_task_definition opspilot-mcp mcp "${MCP_REPOSITORY}:${GITHUB_SHA}")"
+          web_td="$(register_task_definition opspilot-web web "${WEB_REPOSITORY}:${GITHUB_SHA}")"
+          migration_td="$(register_task_definition opspilot-migration migration "${API_REPOSITORY}:${GITHUB_SHA}")"
+          echo "api=${api_td}" >> "$GITHUB_OUTPUT"
+          echo "worker=${worker_td}" >> "$GITHUB_OUTPUT"
+          echo "mcp=${mcp_td}" >> "$GITHUB_OUTPUT"
+          echo "web=${web_td}" >> "$GITHUB_OUTPUT"
+          echo "migration=${migration_td}" >> "$GITHUB_OUTPUT"
 
       - name: Run database migration
         env:

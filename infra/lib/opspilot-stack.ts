@@ -752,15 +752,10 @@ export class OpsPilotStack extends cdk.Stack {
         resources: Object.values(repositories).map((repository) => repository.repositoryArn),
       }),
     );
-    const taskDefinitionFamilyArn = this.formatArn({
-      service: "ecs",
-      resource: "task-definition",
-      resourceName: "opspilot-*",
-    });
     githubActionsRole.addToPolicy(
       new iam.PolicyStatement({
         actions: ["ecs:DescribeTaskDefinition", "ecs:RegisterTaskDefinition"],
-        resources: [taskDefinitionFamilyArn],
+        resources: ["*"],
       }),
     );
     githubActionsRole.addToPolicy(
