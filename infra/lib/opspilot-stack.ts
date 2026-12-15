@@ -189,12 +189,25 @@ export class OpsPilotStack extends cdk.Stack {
         throw new Error(`Unknown optionalSecrets key: ${key}`);
       }
     }
+    const secretArnsContext = this.node.tryGetContext("secretArns");
+    const secretArns: Record<string, string> = secretArnsContext
+      ? typeof secretArnsContext === "string"
+        ? (JSON.parse(secretArnsContext) as Record<string, string>)
+        : (secretArnsContext as Record<string, string>)
+      : process.env.SECRET_ARNS_JSON
+        ? (JSON.parse(process.env.SECRET_ARNS_JSON) as Record<string, string>)
+        : {};
+    const externalSecret = (secretId: string, secretName: string): secretsmanager.ISecret => {
+      const completeArn = secretArns[secretName];
+      return completeArn
+        ? secretsmanager.Secret.fromSecretCompleteArn(this, secretId, completeArn)
+        : secretsmanager.Secret.fromSecretNameV2(this, secretId, secretName);
+    };
     const optionalSecrets: Record<string, secretsmanager.ISecret> = {};
     if (optionalIntegrationsEnabled) {
       for (const environmentName of requestedOptionalSecretNames) {
         const secretName = optionalSecretNames[environmentName];
-        optionalSecrets[environmentName] = secretsmanager.Secret.fromSecretNameV2(
-          this,
+        optionalSecrets[environmentName] = externalSecret(
           `${environmentName}Secret`,
           secretName,
         );
@@ -217,8 +230,7 @@ export class OpsPilotStack extends cdk.Stack {
       userPoolDomain = userPool.addDomain("UserPoolDomain", {
         cognitoDomain: { domainPrefix: cognitoDomainPrefix },
       });
-      const googleOAuthSecret = secretsmanager.Secret.fromSecretNameV2(
-        this,
+      const googleOAuthSecret = externalSecret(
         "GoogleOAuthClientSecret",
         "opspilot/runtime/google-oauth-client",
       );
@@ -316,13 +328,11 @@ export class OpsPilotStack extends cdk.Stack {
     const localOperatorSecrets = enableGoogleAuth
       ? undefined
       : {
-          adminPassword: secretsmanager.Secret.fromSecretNameV2(
-            this,
+          adminPassword: externalSecret(
             "ControlPlaneAdminPasswordSecret",
             "opspilot/runtime/control-plane-admin-password",
           ),
-          jwtSecret: secretsmanager.Secret.fromSecretNameV2(
-            this,
+          jwtSecret: externalSecret(
             "ControlPlaneJwtSecret",
             "opspilot/runtime/control-plane-jwt-secret",
           ),

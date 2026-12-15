@@ -353,6 +353,38 @@ describe("OpsPilotStack", () => {
     expect(outputs.CognitoAppClientId.Value).toBe("");
   });
 
+  test("supports complete secret ARNs via secretArns context for -secret suffixed secrets", () => {
+    const jwtArn = "arn:aws:secretsmanager:ap-southeast-1:111111111111:secret:opspilot/runtime/control-plane-jwt-secret-AbCdEf";
+    const cronArn = "arn:aws:secretsmanager:ap-southeast-1:111111111111:secret:opspilot/runtime/cron-secret-GhIjKl";
+    const completeArnApp = new cdk.App({
+      context: {
+        profile: "dev",
+        enableGoogleAuth: false,
+        enableOptionalIntegrations: true,
+        optionalSecrets: "CRON_SECRET",
+        secretArns: {
+          "opspilot/runtime/control-plane-jwt-secret": jwtArn,
+          "opspilot/runtime/cron-secret": cronArn,
+        },
+      },
+    });
+    const completeArnStack = new OpsPilotStack(completeArnApp, "CompleteArnStack", {
+      env: { account: "111111111111", region: "ap-southeast-1" },
+    });
+    const completeArnTemplate = Template.fromStack(completeArnStack);
+    completeArnTemplate.hasResourceProperties("AWS::ECS::TaskDefinition", {
+      Family: "opspilot-api",
+      ContainerDefinitions: Match.arrayWith([
+        Match.objectLike({
+          Secrets: Match.arrayWith([
+            { Name: "CONTROL_PLANE_JWT_SECRET", ValueFrom: jwtArn },
+            { Name: "CRON_SECRET", ValueFrom: cronArn },
+          ]),
+        }),
+      ]),
+    });
+  });
+
   test("filters optional integration secrets via optionalSecrets context", () => {
     const filteredApp = new cdk.App({
       context: {

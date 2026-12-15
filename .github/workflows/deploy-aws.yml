@@ -193,7 +193,7 @@ jobs:
           set -euo pipefail
           INLINE_WORKER="$(aws ecs describe-task-definition \
             --task-definition "$API_TASK_DEFINITION" \
-            --query "taskDefinition.containerDefinitions[?name=='api'].environment[?name=='RUN_INLINE_WORKER'].value | [0]" \
+            --query "taskDefinition.containerDefinitions[?name=='api'] | [0].environment[?name=='RUN_INLINE_WORKER'] | [0].value" \
             --output text)"
           WORKER_DESIRED_COUNT=1
           if [[ "$INLINE_WORKER" == "1" || "$INLINE_WORKER" == "true" || "$INLINE_WORKER" == "yes" ]]; then
