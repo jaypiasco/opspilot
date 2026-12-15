@@ -301,7 +301,10 @@ describe("OpsPilotStack", () => {
             Condition: {
               StringEquals: {
                 "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-                "token.actions.githubusercontent.com:sub": "repo:jaypiasco/opspilot:environment:production",
+                "token.actions.githubusercontent.com:sub": [
+                  "repo:jaypiasco/opspilot:environment:production",
+                  "repo:jaypiasco@121612097/opspilot@1485670705:environment:production",
+                ],
               },
             },
           }),

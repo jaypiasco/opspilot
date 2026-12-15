@@ -15,6 +15,7 @@ import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
 
 const REGION = "ap-southeast-1";
 const GITHUB_REPOSITORY = "jaypiasco/opspilot";
+const GITHUB_IMMUTABLE_REPOSITORY = "jaypiasco@121612097/opspilot@1485670705";
 
 export class OpsPilotStack extends cdk.Stack {
   private readonly resourceRemovalPolicy: cdk.RemovalPolicy;
@@ -733,7 +734,10 @@ export class OpsPilotStack extends cdk.Stack {
         {
           StringEquals: {
             "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-            "token.actions.githubusercontent.com:sub": `repo:${GITHUB_REPOSITORY}:environment:production`,
+            "token.actions.githubusercontent.com:sub": [
+              `repo:${GITHUB_REPOSITORY}:environment:production`,
+              `repo:${GITHUB_IMMUTABLE_REPOSITORY}:environment:production`,
+            ],
           },
         },
         "sts:AssumeRoleWithWebIdentity",
