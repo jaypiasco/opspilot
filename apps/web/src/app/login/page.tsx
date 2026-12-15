@@ -12,7 +12,11 @@ import {
 
 export default function LoginPage() {
   const router = useRouter();
-  const [authError, setAuthError] = useState("");
+  const [authError, setAuthError] = useState(() =>
+    typeof window !== "undefined"
+      ? new URLSearchParams(window.location.search).get("error_message") ?? ""
+      : ""
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
@@ -24,6 +28,10 @@ export default function LoginPage() {
       url.searchParams.has("error_description");
 
     if (!hasCallback) {
+      if (url.searchParams.has("error_message")) {
+        url.searchParams.delete("error_message");
+        window.history.replaceState(null, "", url.pathname + url.search);
+      }
       const existing = sessionStorage.getItem("opspilot_jwt");
       if (existing) {
         router.replace("/");

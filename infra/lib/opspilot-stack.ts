@@ -223,7 +223,7 @@ export class OpsPilotStack extends cdk.Stack {
         signInAliases: { email: true },
         selfSignUpEnabled: false,
         autoVerify: { email: true },
-        standardAttributes: { email: { required: true, mutable: false } },
+        standardAttributes: { email: { required: true, mutable: true } },
         removalPolicy: this.resourceRemovalPolicy,
       });
       const cognitoDomainPrefix = `opspilot-${this.account}`;

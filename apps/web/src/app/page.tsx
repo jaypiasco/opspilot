@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   Activity,
   BookOpen,
@@ -82,6 +83,7 @@ const NAV_ITEMS: {
 ];
 
 export default function ControlPlanePage() {
+  const router = useRouter();
   const [token, setToken] = useState<string>("");
   const [operatorName, setOperatorName] = useState<string>("admin");
   const [isLoggingIn, setIsLoggingIn] = useState<boolean>(false);
@@ -201,13 +203,13 @@ export default function ControlPlanePage() {
             clearCallbackUrl();
             clearCognitoSession();
             if (!active) return;
-            setBanner({
-              type: "error",
-              text:
-                err instanceof Error
-                  ? err.message
-                  : "Failed to verify Google sign-in.",
-            });
+            const message =
+              err instanceof Error
+                ? err.message
+                : "Failed to verify Google sign-in.";
+            router.replace(
+              `/login?error_message=${encodeURIComponent(message)}`
+            );
           }
           return;
         }
@@ -229,7 +231,7 @@ export default function ControlPlanePage() {
     return () => {
       active = false;
     };
-  }, [checkHealth, loadDashboard]);
+  }, [checkHealth, loadDashboard, router]);
 
   async function handleDecision(
     id: string,
