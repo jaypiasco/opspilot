@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Search, ShieldAlert } from "lucide-react";
+import { Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -130,10 +130,8 @@ export function AuditLogsView({ logs }: AuditLogsViewProps) {
       {filtered.length === 0 ? (
         <Card className="border-border bg-card shadow-none">
           <CardContent className="flex flex-col items-center justify-center py-14 text-center">
-            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-sm border border-border bg-secondary text-muted-foreground">
-              <ShieldAlert className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <p className="font-serif text-lg font-normal text-foreground">
+            <p className="micro-label text-muted-foreground">NO EVENTS</p>
+            <p className="mt-2 font-serif text-lg font-normal text-foreground">
               No audit events recorded
             </p>
             <p className="mt-1 max-w-sm text-xs text-muted-foreground">

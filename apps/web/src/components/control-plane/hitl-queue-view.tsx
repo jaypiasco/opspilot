@@ -7,7 +7,6 @@ import {
   Copy,
   FilePenLine,
   Search,
-  ShieldCheck,
   XCircle,
 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -380,10 +379,8 @@ export function HitlQueueView({ items, onDecision }: HitlQueueViewProps) {
       {filteredItems.length === 0 ? (
         <Card className="border-border bg-card shadow-none">
           <CardContent className="flex flex-col items-center justify-center py-14 text-center">
-            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-sm border border-[#c5d9cd] bg-[#ebf2ee] text-[#2b5b45]">
-              <ShieldCheck className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <p className="font-serif text-lg font-normal text-foreground">
+            <p className="micro-label text-primary">QUEUE CLEAR</p>
+            <p className="mt-2 font-serif text-lg font-normal text-foreground">
               No matching HITL approvals
             </p>
             <p className="mt-1 max-w-sm text-xs text-muted-foreground">

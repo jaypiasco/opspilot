@@ -30,7 +30,11 @@ export const metadata: Metadata = {
   description:
     "Human-in-the-Loop Approvals, Shadow Model Evals, Security Audit & Knowledge Base Control Plane for OpsPilot",
   icons: {
-    icon: "/opspilot-icon.png",
+    icon: [
+      { url: "/icon.png", type: "image/png" },
+      { url: "/opspilot-icon.png", type: "image/png" },
+    ],
+    shortcut: "/icon.png",
     apple: "/opspilot-icon.png",
   },
 };

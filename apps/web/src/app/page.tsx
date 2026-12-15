@@ -290,7 +290,7 @@ export default function ControlPlanePage() {
         </div>
       );
     }
-    return <LandingPage health={health} healthError={healthError} />;
+    return <LandingPage />;
   }
 
   const pendingCount = hitlItems.filter((i) => i.status === "pending").length;

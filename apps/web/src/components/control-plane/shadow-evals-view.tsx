@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Search, Sparkles } from "lucide-react";
+import { Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -100,10 +100,8 @@ export function ShadowEvalsView({ runs, metrics }: ShadowEvalsViewProps) {
       {filtered.length === 0 ? (
         <Card className="rounded-md border border-border bg-card shadow-none">
           <CardContent className="flex flex-col items-center justify-center py-14 text-center">
-            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-sm border border-border bg-secondary text-muted-foreground">
-              <Sparkles className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <p className="font-serif text-lg font-normal text-foreground">
+            <p className="micro-label text-muted-foreground">EMPTY STATE</p>
+            <p className="mt-2 font-serif text-lg font-normal text-foreground">
               No shadow evaluation runs
             </p>
             <p className="mt-1 max-w-sm text-xs text-muted-foreground">
