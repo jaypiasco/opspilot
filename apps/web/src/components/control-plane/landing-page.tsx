@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { Reveal } from "@/components/control-plane/reveal";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -68,6 +69,7 @@ const SHADOW_SPECIMEN = [
     shadowMs: 612,
     costDelta: "-$0.00042",
     parity: "96%",
+    parityPct: 96,
   },
   {
     workflow: "customer_escalation",
@@ -77,6 +79,7 @@ const SHADOW_SPECIMEN = [
     shadowMs: 489,
     costDelta: "+$0.00018",
     parity: "94%",
+    parityPct: 94,
   },
   {
     workflow: "runbook_rag_synthesis",
@@ -86,6 +89,7 @@ const SHADOW_SPECIMEN = [
     shadowMs: 740,
     costDelta: "-$0.00061",
     parity: "91%",
+    parityPct: 91,
   },
 ];
 
@@ -127,7 +131,7 @@ export function LandingPage() {
         {/* Hero & Interactive Specimen */}
         <section className="mx-auto max-w-6xl px-6 pb-16 pt-14 sm:pb-24 sm:pt-20">
           <div className="grid grid-cols-1 gap-12 lg:grid-cols-12 lg:items-start">
-            <div className="space-y-6 lg:col-span-7 lg:pt-4">
+            <div className="animate-editorial-settle space-y-6 lg:col-span-7 lg:pt-4">
               <p className="micro-label text-primary">
                 PRODUCTION AGENT GOVERNANCE
               </p>
@@ -157,8 +161,11 @@ export function LandingPage() {
               </div>
             </div>
 
-            {/* Paused Tool-Call Specimen (replaces plain Runtime Topology box) */}
-            <div className="rounded-md border border-border bg-secondary/60 p-5 lg:col-span-5">
+            {/* Paused Tool-Call Specimen */}
+            <div
+              style={{ animationDelay: "100ms" }}
+              className="animate-editorial-settle rounded-md border border-border bg-secondary/60 p-5 lg:col-span-5"
+            >
               <div className="flex items-center justify-between border-b border-border pb-3">
                 <span className="micro-label text-muted-foreground">
                   CHECKPOINT INTERRUPT · #THR-8492
@@ -223,55 +230,56 @@ export function LandingPage() {
           className="border-y border-border bg-card"
         >
           <div className="mx-auto grid max-w-6xl grid-cols-1 divide-y divide-border sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4">
-            {CAPABILITIES.map(({ code, title, description }) => (
-              <div key={code} className="space-y-3 p-6 sm:p-7">
-                <p className="micro-label text-[10px] text-muted-foreground">
-                  {code}
-                </p>
-                <h2 className="font-serif text-xl font-normal tracking-tight text-foreground">
-                  {title}
-                </h2>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  {description}
-                </p>
-              </div>
+            {CAPABILITIES.map(({ code, title, description }, idx) => (
+              <Reveal key={code} delayMs={idx * 70} className="h-full">
+                <div className="space-y-3 p-6 sm:p-7">
+                  <p className="micro-label text-[10px] text-muted-foreground">
+                    {code}
+                  </p>
+                  <h2 className="font-serif text-xl font-normal tracking-tight text-foreground">
+                    {title}
+                  </h2>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    {description}
+                  </p>
+                </div>
+              </Reveal>
             ))}
           </div>
         </section>
 
         {/* Execution Pipeline (3-Step Editorial Walkthrough) */}
         <section className="mx-auto max-w-6xl px-6 py-16 sm:py-24">
-          <div className="mb-10 max-w-2xl space-y-3">
+          <Reveal className="mb-10 max-w-2xl space-y-3">
             <p className="micro-label text-primary">EXECUTION PIPELINE</p>
             <h2 className="font-serif text-3xl font-normal tracking-tight text-foreground text-balance sm:text-4xl">
               From raw signal to audited action in three deterministic stages.
             </h2>
-          </div>
+          </Reveal>
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-            {PIPELINE_STEPS.map(({ step, label, title, detail, meta }) => (
-              <div
-                key={step}
-                className="flex flex-col justify-between rounded-md border border-border bg-card p-6"
-              >
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between border-b border-border pb-3">
-                    <span className="micro-label text-primary">{step}</span>
-                    <span className="micro-label text-[10px] text-muted-foreground">
-                      {label}
-                    </span>
+            {PIPELINE_STEPS.map(({ step, label, title, detail, meta }, idx) => (
+              <Reveal key={step} delayMs={idx * 70} className="flex">
+                <div className="flex w-full flex-col justify-between rounded-md border border-border bg-card p-6">
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between border-b border-border pb-3">
+                      <span className="micro-label text-primary">{step}</span>
+                      <span className="micro-label text-[10px] text-muted-foreground">
+                        {label}
+                      </span>
+                    </div>
+                    <h3 className="font-serif text-xl font-normal tracking-tight text-foreground">
+                      {title}
+                    </h3>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      {detail}
+                    </p>
                   </div>
-                  <h3 className="font-serif text-xl font-normal tracking-tight text-foreground">
-                    {title}
-                  </h3>
-                  <p className="text-xs leading-relaxed text-muted-foreground">
-                    {detail}
+                  <p className="mt-6 border-t border-border pt-3 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+                    {meta}
                   </p>
                 </div>
-                <p className="mt-6 border-t border-border pt-3 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
-                  {meta}
-                </p>
-              </div>
+              </Reveal>
             ))}
           </div>
         </section>
@@ -279,7 +287,7 @@ export function LandingPage() {
         {/* Shadow Model Telemetry Preview */}
         <section className="border-t border-border bg-secondary/50">
           <div className="mx-auto grid max-w-6xl grid-cols-1 gap-10 px-6 py-16 lg:grid-cols-12 lg:items-center lg:py-20">
-            <div className="space-y-4 lg:col-span-5">
+            <Reveal className="space-y-4 lg:col-span-5">
               <p className="micro-label text-primary">SHADOW TELEMETRY</p>
               <h2 className="font-serif text-3xl font-normal tracking-tight text-foreground text-balance">
                 Measure model swaps against real workloads, not toy evals.
@@ -289,53 +297,78 @@ export function LandingPage() {
                 blocking the primary response. Inspect latency deltas, per-run
                 cost, and quality parity before promoting a new model.
               </p>
-            </div>
+            </Reveal>
 
-            <div className="rounded-md border border-border bg-card lg:col-span-7">
-              <div className="flex items-center justify-between border-b border-border px-4 py-3">
-                <span className="micro-label text-muted-foreground">
-                  SHADOW MODEL COMPARISON
-                </span>
-                <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
-                  PRIMARY VS CANDIDATE
-                </span>
+            <Reveal delayMs={70} className="lg:col-span-7">
+              <div className="rounded-md border border-border bg-card">
+                <div className="flex items-center justify-between border-b border-border px-4 py-3">
+                  <span className="micro-label text-muted-foreground">
+                    SHADOW MODEL COMPARISON
+                  </span>
+                  <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
+                    PRIMARY VS CANDIDATE
+                  </span>
+                </div>
+                <div className="divide-y divide-border">
+                  {SHADOW_SPECIMEN.map((row, idx) => (
+                    <Reveal
+                      key={row.workflow}
+                      delayMs={idx * 50}
+                      className="grid grid-cols-12 items-center gap-2 px-4 py-3 text-xs"
+                    >
+                      <div className="col-span-5 min-w-0">
+                        <p className="truncate font-medium text-foreground">
+                          {row.workflow}
+                        </p>
+                        <p className="truncate font-mono text-[11px] text-muted-foreground">
+                          {row.primaryModel} → {row.shadowModel}
+                        </p>
+                      </div>
+                      <Reveal
+                        delayMs={idx * 50 + 60}
+                        className="col-span-4 space-y-1 font-mono text-[11px] text-muted-foreground tabular-nums"
+                      >
+                        <div>
+                          <span className="text-foreground">
+                            {row.primaryMs} ms
+                          </span>{" "}
+                          vs {row.shadowMs} ms
+                        </div>
+                        <div className="h-1 w-full overflow-hidden rounded-[1px] bg-secondary">
+                          <Reveal
+                            variant="bar"
+                            delayMs={idx * 50 + 110}
+                            className="h-full"
+                          >
+                            <div
+                              className="h-full bg-primary"
+                              style={{ width: `${row.parityPct}%` }}
+                            />
+                          </Reveal>
+                        </div>
+                      </Reveal>
+                      <Reveal
+                        delayMs={idx * 50 + 90}
+                        className="col-span-3 flex items-center justify-end gap-2 tabular-nums"
+                      >
+                        <span className="font-mono text-[11px] text-primary">
+                          {row.costDelta}
+                        </span>
+                        <span className="rounded-sm border border-[#c5d9cd] bg-[#ebf2ee] px-1.5 py-0.5 font-mono text-[10px] text-[#2b5b45]">
+                          {row.parity}
+                        </span>
+                      </Reveal>
+                    </Reveal>
+                  ))}
+                </div>
               </div>
-              <div className="divide-y divide-border">
-                {SHADOW_SPECIMEN.map((row) => (
-                  <div
-                    key={row.workflow}
-                    className="grid grid-cols-12 items-center gap-2 px-4 py-3 text-xs"
-                  >
-                    <div className="col-span-5 min-w-0">
-                      <p className="truncate font-medium text-foreground">
-                        {row.workflow}
-                      </p>
-                      <p className="truncate font-mono text-[11px] text-muted-foreground">
-                        {row.primaryModel} → {row.shadowModel}
-                      </p>
-                    </div>
-                    <div className="col-span-4 font-mono text-[11px] text-muted-foreground tabular-nums">
-                      <span className="text-foreground">{row.primaryMs} ms</span>{" "}
-                      vs {row.shadowMs} ms
-                    </div>
-                    <div className="col-span-3 flex items-center justify-end gap-2 tabular-nums">
-                      <span className="font-mono text-[11px] text-primary">
-                        {row.costDelta}
-                      </span>
-                      <span className="rounded-sm border border-[#c5d9cd] bg-[#ebf2ee] px-1.5 py-0.5 font-mono text-[10px] text-[#2b5b45]">
-                        {row.parity}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+            </Reveal>
           </div>
         </section>
 
         {/* Closing Editorial CTA */}
         <section className="border-t border-border bg-background">
-          <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-6 px-6 py-14 sm:flex-row sm:items-center">
+          <Reveal className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-6 px-6 py-14 sm:flex-row sm:items-center">
             <div className="space-y-1.5">
               <p className="micro-label text-muted-foreground">
                 READY TO REVIEW
@@ -354,7 +387,7 @@ export function LandingPage() {
               Open Workspace
               <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" />
             </Link>
-          </div>
+          </Reveal>
         </section>
       </main>
     </div>
