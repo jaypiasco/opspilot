@@ -13,11 +13,12 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.core.config import get_settings
-from packages.core.db import get_db, is_serverless
+from packages.core.db import get_db
 from packages.rag.embeddings import get_embedding_cache_stats
 from services.api.app.security.auth import (
     OperatorPrincipal,
     create_operator_token,
+    is_local_operator_auth_enabled,
     verify_operator_token,
 )
 from services.api.app.worker import default_event_handler, drain_pending_events
@@ -50,9 +51,13 @@ def verify_cron_auth(
     x_opspilot_secret: str | None = Header(default=None),
 ) -> None:
     settings = get_settings()
-    if settings.cron_secret or settings.opspilot_api_secret:
-        if not _check_cron_secret(authorization, x_opspilot_secret):
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unauthorized")
+    if not settings.cron_secret and not settings.opspilot_api_secret:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Cron authentication is not configured.",
+        )
+    if not _check_cron_secret(authorization, x_opspilot_secret):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unauthorized")
 
 
 def verify_admin_or_cron_auth(
@@ -108,7 +113,7 @@ def _verify_admin_password(candidate: str, settings: Any) -> bool:
             return hmac.compare_digest(digest, expected_hex)
         return False
 
-    if is_serverless() and settings.control_plane_admin_password in _INSECURE_DEFAULT_PASSWORDS:
+    if settings.control_plane_admin_password in _INSECURE_DEFAULT_PASSWORDS:
         return False
     return hmac.compare_digest(candidate, settings.control_plane_admin_password)
 
@@ -116,6 +121,16 @@ def _verify_admin_password(candidate: str, settings: Any) -> bool:
 @auth_router.post("/token", response_model=LoginResponse)
 async def login_for_token(body: LoginRequest, request: Request):
     settings = get_settings()
+    if not is_local_operator_auth_enabled(settings):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Local operator authentication is disabled.",
+        )
+    if not settings.control_plane_jwt_secret:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Local operator authentication is not fully configured.",
+        )
     client_ip = request.client.host if request.client else "unknown"
     rate_key = f"{client_ip}:{body.username}"
     now = time.monotonic()
@@ -137,78 +152,6 @@ async def login_for_token(body: LoginRequest, request: Request):
     return LoginResponse(
         access_token=create_operator_token(body.username),
         username=body.username,
-    )
-
-
-class SupabaseLoginRequest(BaseModel):
-    access_token: str
-
-
-def _is_allowed_operator_email(email: str, allowed_spec: str) -> bool:
-    if not allowed_spec.strip():
-        return True
-    email_norm = email.strip().lower()
-    for entry in allowed_spec.split(","):
-        rule = entry.strip().lower()
-        if not rule:
-            continue
-        if rule.startswith("@") and email_norm.endswith(rule):
-            return True
-        if email_norm == rule:
-            return True
-    return False
-
-
-@auth_router.post("/supabase", response_model=LoginResponse)
-async def login_with_supabase(body: SupabaseLoginRequest):
-    settings = get_settings()
-    supabase_url = settings.supabase_url.strip().rstrip("/")
-    supabase_key = settings.supabase_publishable_key.strip()
-    if not supabase_url or not supabase_key:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Supabase Auth is not configured on the backend.",
-        )
-
-    try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            res = await client.get(
-                f"{supabase_url}/auth/v1/user",
-                headers={
-                    "Authorization": f"Bearer {body.access_token}",
-                    "apikey": supabase_key,
-                },
-            )
-    except httpx.HTTPError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Unable to reach Supabase Auth to verify session.",
-        ) from exc
-
-    if res.status_code != 200:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired Supabase session.",
-        )
-
-    user = res.json()
-    email = (user.get("email") or "").strip()
-    email_confirmed = bool(user.get("email_confirmed_at") or user.get("confirmed_at"))
-    if not email or not email_confirmed:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Verified email address is required.",
-        )
-
-    if not _is_allowed_operator_email(email, settings.google_allowed_emails):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=f"Account {email} is not authorized for this Control Plane.",
-        )
-
-    return LoginResponse(
-        access_token=create_operator_token(email),
-        username=email,
     )
 
 

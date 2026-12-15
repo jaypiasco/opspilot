@@ -8,7 +8,7 @@
 
 ## 1. System Overview & Goals
 
-**OpsPilot** is an autonomous multi-agent knowledge, triage, and workflow engine that converts untrusted external signals (Slack, Telegram, Discord, Gmail/IMAP, webhooks, and scheduled cron triggers) into grounded, audited actions across company tools (Jira, HubSpot, CMS, notifications via n8n).
+**OpsPilot** is an autonomous multi-agent knowledge, triage, and workflow engine that converts untrusted external signals (Slack, Telegram, Gmail/IMAP, webhooks, and scheduled cron triggers) into grounded, audited actions across company tools (Jira, HubSpot, CMS, notifications via n8n).
 
 > **Notation:** Items verified against the current repository (`services/`, `packages/`, `alembic/`, `apps/web/`, `evals/`) are stated directly. Target-state hardening and AWS infrastructure migrations are explicitly tagged **`[PLANNED]`**.
 
@@ -37,14 +37,9 @@
 ### 2.2 Runtime Topologies (Current Hybrid vs. `[PLANNED]` AWS Target)
 * **Current Implementation**:
   * Supports **Vercel Serverless** (`api/index.py`, `vercel.json`) with `NullPool` DB connections and cron-driven queue draining (`GET|POST /cron/drain`, `POST /admin/drain`), alongside **Render / container HTTP** for `FastMCP` (`streamable-http` on port `8001`, `stateless_http=True`).
-  * Control Plane (`apps/web`, Next.js 15) authenticates operators via **Supabase Google OAuth** (`POST /auth/supabase` verifying `{supabase_url}/auth/v1/user` + `google_allowed_emails` allowlist) or **local operator credentials** (`POST /auth/token` with PBKDF2-SHA256 / dev fallback), both exchanging for a 12-hour HS256 Operator JWT (`control_plane_jwt_secret`).
-* **`[PLANNED]` AWS Target Architecture**:
-  * **Public Subnet / Edge**: AWS ALB (TLS 1.3, WAF) terminating public traffic for `apps/web` (Next.js Control Plane) and `services/api` (ECS Fargate API service, `pool_size=5, max_overflow=10`).
-  * **Private Application Subnet**:
-    * **ECS Fargate Worker Tasks**: Dedicated long-running `worker_loop` containers (`RUN_INLINE_WORKER=0` on API tasks) draining `inbound_events`.
-    * **Internal `FastMCP` Service (`services/mcp_server`)**: Deployed in private subnets using `streamable-http` behind **AWS Cloud Map** private DNS (`http://opspilot-mcp.local:8001/mcp`). Mutating MCP tools are **strictly unreachable from the public internet**; security groups allow ingress only from ECS API/Worker task security groups and require `MCP_AUTH_TOKEN` bearer auth.
-  * **Private Data Subnet**: **Amazon RDS for PostgreSQL 17** (`pgvector` + `pgcrypto`), encrypted at rest with KMS, accessible only from ECS private subnets.
-  * **Secrets & Identity**: **AWS Secrets Manager** for all signing secrets, DB credentials, and LLM/SaaS API keys (zero secrets in task definitions or `.env` files). Control Plane OAuth migrates to **Amazon Cognito / NextAuth OAuth** with JWKS verification; `/auth/token` is retired in production (or restricted to non-prod/break-glass local dev).
+* **Current Control Plane authentication**: Cognito Hosted UI authorization-code + PKCE is implemented in the web client. `NEXT_PUBLIC_COGNITO_REDIRECT_URI` uses the HTTPS root URL, with no callback rewrite. Sign-out calls the Cognito Hosted UI `/logout` endpoint and sets its `logout_uri` to the HTTPS root URL via `NEXT_PUBLIC_COGNITO_LOGOUT_URI`; the infrastructure allowlist uses that same root URL. The API validates the presented Cognito ID token using cached JWKS signature, issuer, client audience, expiry, `token_use=id`, verified email, and a non-empty operator email allowlist. Local HS256/password auth is available only when `ENABLE_LOCAL_OPERATOR_AUTH=true` and Cognito is not configured.
+* **Legacy / pre-migration authentication**: The former Supabase Google OAuth endpoint (`POST /auth/supabase`) and Supabase client/session code have been removed. Before that migration, the Control Plane also supported local operator credentials and exchanged them for a 12-hour HS256 Operator JWT (`control_plane_jwt_secret`).
+* **`[PLANNED]` AWS Target Architecture**: The target is defined in [AWS Architecture](./docs/aws-architecture.md). Its CDK implementation and synthesis tests are in place, but no AWS stack is deployed. It uses AWS CDK in TypeScript in `ap-southeast-1`, a two-AZ VPC, and one shared internet-facing ALB: HTTP redirects to HTTPS, and the HTTPS listener routes `/health`, `/ingest*`, `/kb/*`, `/auth/*`, `/admin/*`, `/cron/*`, `/openapi.json`, `/docs`, and `/redoc` to API, with other paths sent to Next.js. Web, API, MCP, and worker workloads run on private ECS Fargate services in production. The agent graph consumes `MCP_SERVER_URL` to connect to the private Streamable HTTP endpoint `http://opspilot-mcp.local:8001/mcp` through Cloud Map; the client sends `Authorization: Bearer <MCP_AUTH_TOKEN>`. Production retains two NAT gateways, a Multi-AZ RDS PostgreSQL 17 database, and a dedicated worker service. The `dev` CDK profile uses one NAT gateway, single-AZ `db.t4g.micro`, and an inline worker (no separate worker service). Both database profiles require `pgvector` and `pgcrypto`. The public host is `opspilot.fablemotion.me`; `fablemotion.me` remains on GCP DNS, where only the `opspilot` host is CNAMEd to the stack's `LoadBalancerDnsName`. The ALB ACM certificate for this host is requested and DNS-validated in `ap-southeast-1`, with validation CNAME records published in GCP DNS. Cognito federates Google sign-in using Hosted UI authorization-code + PKCE, GitHub Actions uses OIDC for deployment, Secrets Manager holds runtime credentials, CloudWatch carries operational logs/metrics with a worker DLQ metric filter and alarm (threshold >=1 over a 5-minute sum period), and Langfuse remains the LLM tracing/evaluation destination.
 
 ---
 
@@ -56,7 +51,7 @@
 | `id` | `UUID` | Primary Key (`gen_random_uuid()`) |
 | `idempotency_key` | `TEXT` | `UNIQUE NOT NULL` (`{source}:{external_event_id}`) |
 | `tenant_id` | `TEXT` | `NOT NULL`, indexed (`idx_inbound_events_tenant`) |
-| `source` | `TEXT` | `slack \| telegram \| discord \| email \| webhook \| cron` |
+| `source` | `TEXT` | `slack \| telegram \| email \| webhook \| cron` |
 | `status` | `TEXT` | `NOT NULL DEFAULT 'pending'` (`pending \| processing \| awaiting_hitl \| completed \| rejected \| blocked \| failed \| dlq`) |
 | `raw_sha256` | `TEXT` | `NOT NULL` — SHA-256 of raw payload (raw PII is never persisted) |
 | `sanitized_text` | `TEXT` | `NOT NULL` — PII-masked, `<untrusted_signal>`-hardened text |
@@ -167,7 +162,6 @@
 ### 5.4 Webhook Signature & Replay-Window Defenses (`/ingest/*`)
 * **Slack (`POST /ingest/slack`)**: Verifies `X-Slack-Signature` (`v0=<hmac_sha256>`) and `X-Slack-Request-Timestamp` within a **`±300s` (`±5 minutes`)** replay window (`verify_slack_signature`).
 * **Telegram (`POST /ingest/telegram`)**: Verifies `X-Telegram-Bot-Api-Secret-Token` via constant-time `hmac.compare_digest`.
-* **Discord (`POST /ingest/discord`)**: Verifies `X-Discord-Secret` or `X-OpsPilot-Secret` via constant-time `hmac.compare_digest`.
 * **Generic Webhook (`POST /ingest/webhook`)**:
   * Current: Verifies `X-OpsPilot-Signature` when header and secret are present.
   * `[PLANNED]` Require **mandatory** `X-OpsPilot-Signature` + `X-OpsPilot-Timestamp` on `/ingest/webhook` (and SES/SNS cryptographic signature or shared-secret + timestamp on `/ingest/email`), rejecting requests outside `±5 minutes` (`401 Unauthorized`) even if `opspilot_api_secret` is set.
@@ -181,7 +175,6 @@
 * **Ingestion (`/ingest/*`)**:
   * `POST /ingest/slack` — Slack Events API (`url_verification` -> `200`, events -> `202 Accepted`).
   * `POST /ingest/telegram` — Telegram Bot webhook (`202 Accepted`).
-  * `POST /ingest/discord` — Discord interactions/messages (`type=1` PING -> `200`, events -> `202 Accepted`).
   * `POST /ingest/email` — Normalized Gmail/IMAP payload ingestion (`202 Accepted`).
   * `POST /ingest/webhook` — Generic signed webhook (`202 Accepted`).
   * `POST /ingest/cron/digest` — Scheduled digest trigger (`Bearer <CRON_SECRET>` or `X-OpsPilot-Secret`, `202 Accepted`).
@@ -190,8 +183,8 @@
   * `POST /kb/ingest/pdf` — Multipart PDF upload via PyMuPDF `fitz` (Operator JWT).
   * `POST /kb/search` — Hybrid RAG search (`[PLANNED]` require Operator JWT or service token in production).
 * **Authentication (`/auth/*`)**:
-  * `POST /auth/supabase` — Exchanges verified Supabase Google OAuth token (`email_confirmed` + `google_allowed_emails`) for Operator JWT.
-  * `POST /auth/token` — Username/password Operator JWT login (`5/min` per-IP-username rate limit; `[PLANNED]` disabled in AWS production in favor of Cognito/NextAuth OAuth).
+  * `POST /auth/supabase` — Removed from the current implementation; pre-migration only.
+  * `POST /auth/token` — Local HS256/password login is enabled only when `ENABLE_LOCAL_OPERATOR_AUTH=true` and Cognito is not configured.
 * **Control Plane & Ops (`/admin/*`, `/cron/*`)**:
   * `GET /admin/hitl` — List HITL approvals (`status_filter`: `pending | approved | rejected | all`).
   * `POST /admin/hitl/{approval_id}/decision` — Approve/reject HITL action and dispatch to `n8n` / resume LangGraph thread.
@@ -255,7 +248,7 @@
 ## 8. Operations, Kill Switches, Data Retention & Migrations
 
 ### 8.1 Runtime Circuit Breakers & Kill Switches `[PLANNED]`
-* `PAUSE_INGESTION=true`: Returns `503 Service Unavailable` (`Retry-After: 60`) on `/ingest/*` (except Slack `url_verification` / Discord `PING`) during upstream floods or security incidents.
+* `PAUSE_INGESTION=true`: Returns `503 Service Unavailable` (`Retry-After: 60`) on `/ingest/*` (except Slack `url_verification`) during upstream floods or security incidents.
 * `PAUSE_WORKER=true`: Halts `claim_next_inbound_event` without terminating API/Control Plane containers, allowing safe DB maintenance or LLM provider outage recovery.
 * `FORCE_HITL_ALL_MUTATIONS=true`: Overrides any future auto-approval policy and forces all write tools through operator `hitl_approvals`.
 

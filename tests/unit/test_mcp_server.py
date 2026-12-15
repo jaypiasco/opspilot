@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from packages.core import db as core_db
-from packages.core.config import Settings, get_settings
+from packages.core.config import Settings
 from packages.rag import embeddings as embeddings_mod
 from packages.rag import retriever as rag_retriever
 from packages.rag.retriever import RetrievedChunk
@@ -40,7 +40,12 @@ def test_mcp_rbac_and_sql_allowlist():
 
 
 async def test_mcp_hitl_token_enforcement(monkeypatch):
-    monkeypatch.setattr(get_settings(), "n8n_base_url", "")
+    settings = Settings(
+        _env_file=None,
+        n8n_base_url="",
+        opspilot_api_secret="mcp-test-hmac-secret",
+    )
+    monkeypatch.setattr(mcp_server, "get_settings", lambda: settings)
     idem = "tickets:evt-123"
     with pytest.raises(PermissionError):
         await create_issue_ticket(
@@ -313,6 +318,7 @@ async def test_admin_metrics_exposes_embedding_cache_telemetry(monkeypatch):
 
     test_settings = Settings(
         _env_file=None,
+        enable_local_operator_auth=True,
         control_plane_jwt_secret="jwt-test-secret-0123456789abcdef0123456789",
     )
     monkeypatch.setattr(auth_mod, "get_settings", lambda: test_settings)

@@ -1,26 +1,91 @@
 import hashlib
 import hmac
+import logging
 import os
 import re
+from contextlib import asynccontextmanager
 from dataclasses import asdict
 from typing import Any
 
 import httpx
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.requests import Request
 
 try:
-    from mcp.server.mcpserver import MCPServer as FastMCP
-except ImportError:
     from mcp.server.fastmcp import FastMCP
+except ImportError:
+    from mcp.server.mcpserver import MCPServer as FastMCP
 from pydantic import BaseModel, Field
 
 from packages.core.config import get_settings
+from packages.core.db import dispose_engine, get_engine
+from packages.core.logging import configure_logging
 from services.mcp_server.rbac import require_scope
 
+configure_logging()
+logger = logging.getLogger("opspilot.mcp")
 mcp = FastMCP("opspilot-tools")
 
 # Strict read-only SQL allowlist for query_metrics_sql
 _ALLOWED_METRICS_TABLES = {"inbound_events", "shadow_eval_runs", "tenant_budgets"}
 _DANGEROUS_SQL = re.compile(r"(?i)\b(insert|update|delete|drop|alter|truncate|create|grant|revoke|copy)\b")
+
+
+class MCPBearerAuthMiddleware(BaseHTTPMiddleware):
+    def __init__(self, app, token: str):
+        super().__init__(app)
+        self.token = token
+
+    async def dispatch(self, request: Request, call_next):
+        if request.url.path == "/health":
+            return await call_next(request)
+        authorization = request.headers.get("authorization", "")
+        scheme, _, supplied_token = authorization.partition(" ")
+        if (
+            scheme.lower() != "bearer"
+            or not supplied_token
+            or not hmac.compare_digest(supplied_token, self.token)
+        ):
+            return JSONResponse(
+                {"detail": "Unauthorized"},
+                status_code=401,
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        return await call_next(request)
+
+
+async def _mcp_health(_request: Request):
+    try:
+        async with get_engine().connect() as connection:
+            await connection.execute(text("SELECT 1"))
+    except SQLAlchemyError:
+        logger.exception("MCP readiness database probe failed")
+        return JSONResponse({"status": "unavailable"}, status_code=503)
+    return JSONResponse({"status": "ok", "database": "connected"})
+
+
+def create_http_app():
+    token = get_settings().mcp_auth_token.strip()
+    if not token:
+        raise RuntimeError("MCP_AUTH_TOKEN is required for streamable HTTP transport.")
+    http_app = mcp.streamable_http_app()
+    http_app.add_middleware(MCPBearerAuthMiddleware, token=token)
+    http_app.add_route("/health", _mcp_health, methods=["GET"])
+    mcp_lifespan = http_app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(app):
+        try:
+            async with mcp_lifespan(app):
+                yield
+        finally:
+            await dispose_engine()
+
+    http_app.router.lifespan_context = lifespan
+    return http_app
 
 
 class SearchRunbooksInput(BaseModel):
@@ -192,11 +257,13 @@ if __name__ == "__main__":
     port = os.getenv("PORT")
     transport = os.getenv("MCP_TRANSPORT", "streamable-http" if port else "stdio")
     if transport == "streamable-http":
-        mcp.run(
-            transport="streamable-http",
+        import uvicorn
+
+        uvicorn.run(
+            create_http_app(),
             host="0.0.0.0",
             port=int(port or "8001"),
-            stateless_http=True,
+            log_config=None,
         )
     else:
         mcp.run()

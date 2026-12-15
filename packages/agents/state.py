@@ -8,6 +8,7 @@ class OpsPilotState(TypedDict, total=False):
     tenant_id: str
     source: str
     sanitized_text: str
+    metadata: dict[str, Any]
     route: RouteType
     retrieved_chunks: list[dict[str, Any]]
     answer: str

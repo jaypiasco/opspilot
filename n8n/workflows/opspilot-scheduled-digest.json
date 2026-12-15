@@ -19,15 +19,42 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [520, 300],
+      "onError": "continueErrorOutput",
       "parameters": {
         "method": "POST",
-        "url": "http://localhost:8000/ingest/cron/digest?tenant_id=default&period=daily"
+        "url": "https://opspilot.fablemotion.me/ingest/cron/digest?tenant_id=default&period=daily",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      }
+    },
+    {
+      "id": "slack-digest-err",
+      "name": "Notify Slack Digest Error",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [800, 380],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "resource": "message",
+        "operation": "post",
+        "select": "channel",
+        "channelId": { "__rl": true, "mode": "name", "value": "#general" },
+        "messageType": "text",
+        "text": "=OpsPilot scheduled executive digest trigger failed: {{ $json.error?.message || $json.message || \"unknown error\" }}"
       }
     }
   ],
   "connections": {
     "Daily 09:00 Trigger": {
       "main": [[{"node": "Trigger OpsPilot Digest API", "type": "main", "index": 0}]]
+    },
+    "Trigger OpsPilot Digest API": {
+      "main": [
+        [],
+        [{"node": "Notify Slack Digest Error", "type": "main", "index": 0}]
+      ]
     }
   }
 }

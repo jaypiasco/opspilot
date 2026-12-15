@@ -104,13 +104,13 @@
       "onError": "continueErrorOutput",
       "parameters": {
         "method": "POST",
-        "url": "https://opspilot-eight-xi.vercel.app/kb/ingest",
+        "url": "https://opspilot.fablemotion.me/kb/ingest",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "contentType": "json",
         "specifyBody": "json",
-        "jsonBody": "={{ { \"tenant_id\": \"default\", \"doc_key\": \"gdrive-\" + $(\"Watch OpsPilot KB Folder\").item.json.id, \"title\": $(\"Watch OpsPilot KB Folder\").item.json.name || \"Untitled Drive Doc\", \"content\": $json.text || $json.data || \"\", \"doc_type\": \"runbook\", \"role_scope\": [\"default\"], \"source_uri\": \"https://drive.google.com/file/d/\" + $(\"Watch OpsPilot KB Folder\").item.json.id + \"/view\" } }}"
+        "jsonBody": "={{ { \"tenant_id\": \"T0C1L21R0CU\", \"doc_key\": \"gdrive-\" + $(\"Watch OpsPilot KB Folder\").item.json.id, \"title\": $(\"Watch OpsPilot KB Folder\").item.json.name || \"Untitled Drive Doc\", \"content\": $json.text || $json.data || \"\", \"doc_type\": \"runbook\", \"role_scope\": [\"default\"], \"source_uri\": \"https://drive.google.com/file/d/\" + $(\"Watch OpsPilot KB Folder\").item.json.id + \"/view\" } }}"
       }
     },
     {

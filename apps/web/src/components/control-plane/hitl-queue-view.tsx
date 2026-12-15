@@ -65,9 +65,27 @@ function stripUntrustedSignalTags(value: string): string {
 }
 
 function normalizeToolPayload(
-  payload: Record<string, unknown>
+  payload: Record<string, unknown>,
+  toolName?: string
 ): Record<string, unknown> {
   const normalized: Record<string, unknown> = { ...payload };
+
+  if (toolName === "draft_cms_post" && typeof normalized.title === "string") {
+    const title = stripUntrustedSignalTags(normalized.title);
+    const firstBodyLine =
+      typeof normalized.markdown_body === "string"
+        ? normalized.markdown_body.split(/\r?\n/).find((line) => line.trim())
+        : undefined;
+    normalized.title =
+      title ||
+      (firstBodyLine
+        ? stripUntrustedSignalTags(firstBodyLine)
+            .replace(/^#{1,6}\s*/, "")
+            .replace(/^\*{1,2}(.*?)\*{1,2}$/, "$1")
+            .trim()
+        : "") ||
+      "OpsPilot CMS Draft";
+  }
 
   if (typeof normalized.summary === "string") {
     normalized.summary = stripUntrustedSignalTags(normalized.summary);
@@ -194,7 +212,7 @@ export function HitlQueueView({ items, onDecision }: HitlQueueViewProps) {
 
   async function handleCopyPayload(item: HitlItem) {
     const payload =
-      item.edited_payload ?? normalizeToolPayload(item.original_payload);
+      item.edited_payload ?? normalizeToolPayload(item.original_payload, item.tool_name);
     try {
       await navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
       setCopiedId(item.id);
@@ -220,7 +238,7 @@ export function HitlQueueView({ items, onDecision }: HitlQueueViewProps) {
     setEditItem(item);
     setEditJson(
       JSON.stringify(
-        item.edited_payload ?? normalizeToolPayload(item.original_payload),
+        item.edited_payload ?? normalizeToolPayload(item.original_payload, item.tool_name),
         null,
         2
       )
@@ -469,7 +487,9 @@ export function HitlQueueView({ items, onDecision }: HitlQueueViewProps) {
                     <span className="text-xs font-medium text-muted-foreground">
                       {selectedItem.edited_payload
                         ? "Edited Tool Payload (JSON)"
-                        : "Proposed Tool Payload (JSON)"}
+                        : selectedItem.tool_name === "draft_cms_post"
+                          ? "Proposed Tool Payload (draft_cms_post JSON)"
+                          : "Proposed Tool Payload (JSON)"}
                     </span>
                     <Button
                       type="button"
@@ -496,7 +516,10 @@ export function HitlQueueView({ items, onDecision }: HitlQueueViewProps) {
                     <pre className="p-3 font-mono text-xs leading-relaxed text-slate-800">
                       {JSON.stringify(
                         selectedItem.edited_payload ??
-                          normalizeToolPayload(selectedItem.original_payload),
+                          normalizeToolPayload(
+                            selectedItem.original_payload,
+                            selectedItem.tool_name
+                          ),
                         null,
                         2
                       )}

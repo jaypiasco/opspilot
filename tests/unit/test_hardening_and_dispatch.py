@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from packages.channels.responder import dispatch_channel_reply
 from packages.core.config import Settings
 from services.api.app.main import app
+from services.api.app.routers import admin as admin_router
 from services.api.app.routers.admin import _FAILED_LOGINS, _verify_admin_password
 
 
@@ -22,8 +23,17 @@ def test_pbkdf2_password_hash_and_serverless_default_rejection(monkeypatch):
     assert _verify_admin_password("opspilot-admin-dev", s_default) is False
 
 
-def test_login_rate_limiting():
+def test_login_rate_limiting(monkeypatch):
     _FAILED_LOGINS.clear()
+    monkeypatch.setattr(
+        admin_router,
+        "get_settings",
+        lambda: Settings(
+            enable_local_operator_auth=True,
+            control_plane_jwt_secret="unit-test-local-jwt-secret",
+            control_plane_admin_password="correct-test-password",
+        ),
+    )
     client = TestClient(app)
     for _ in range(5):
         r = client.post("/auth/token", json={"username": "admin", "password": "bad-password"})

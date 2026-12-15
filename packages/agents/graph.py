@@ -10,6 +10,8 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
+from mcp import ClientSession
+from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 from sqlalchemy import text
@@ -182,6 +184,28 @@ def supervisor_node(state: OpsPilotState) -> dict[str, Any]:
     return {"route": route, "critic_loops": 0, "tool_calls": 0}
 
 
+def _parse_mcp_search_chunks(result: Any) -> list[dict[str, Any]]:
+    payload = getattr(result, "structuredContent", None)
+    if payload is None:
+        content = getattr(result, "content", [])
+        for block in content:
+            text_content = getattr(block, "text", None)
+            if text_content:
+                payload = json.loads(text_content)
+                break
+    found = payload.get("results", []) if isinstance(payload, dict) else []
+    return [
+        {
+            "chunk_id": c["chunk_id"],
+            "doc_key": c["doc_key"],
+            "title": c["title"],
+            "content": c["content"],
+            "rrf_score": c["rrf_score"],
+        }
+        for c in found
+    ]
+
+
 async def qa_node(state: OpsPilotState) -> dict[str, Any]:
     query = state.get("sanitized_text", "")
     tenant_id = state.get("tenant_id", "default")
@@ -189,19 +213,63 @@ async def qa_node(state: OpsPilotState) -> dict[str, Any]:
 
     if not chunks:
         try:
-            factory = get_session_factory()
-            async with factory() as db:
-                found = await hybrid_search(db, query=query, tenant_id=tenant_id, top_k=5)
-                chunks = [
-                    {
-                        "chunk_id": c.chunk_id,
-                        "doc_key": c.doc_key,
-                        "title": c.title,
-                        "content": c.content,
-                        "rrf_score": c.rrf_score,
-                    }
-                    for c in found
-                ]
+            settings = get_settings()
+            if settings.mcp_server_url:
+                headers = (
+                    {"Authorization": f"Bearer {settings.mcp_auth_token}"}
+                    if settings.mcp_auth_token
+                    else {}
+                )
+                async with create_mcp_http_client(headers=headers) as http_client:
+                    async with streamable_http_client(
+                        settings.mcp_server_url,
+                        http_client=http_client,
+                    ) as (read_stream, write_stream, _):
+                        async with ClientSession(read_stream, write_stream) as session:
+                            await session.initialize()
+                            result = await session.call_tool(
+                                "search_runbooks",
+                                {
+                                    "params": {
+                                        "query": query,
+                                        "tenant_id": tenant_id,
+                                        "top_k": 5,
+                                        "role_scopes": None,
+                                        "caller_role": "agent_reader",
+                                    }
+                                },
+                            )
+                            chunks = _parse_mcp_search_chunks(result)
+                            if not chunks and tenant_id != "default":
+                                fallback_result = await session.call_tool(
+                                    "search_runbooks",
+                                    {
+                                        "params": {
+                                            "query": query,
+                                            "tenant_id": "default",
+                                            "top_k": 5,
+                                            "role_scopes": None,
+                                            "caller_role": "agent_reader",
+                                        }
+                                    },
+                                )
+                                chunks = _parse_mcp_search_chunks(fallback_result)
+            else:
+                factory = get_session_factory()
+                async with factory() as db:
+                    found = await hybrid_search(db, query=query, tenant_id=tenant_id, top_k=5)
+                    if not found and tenant_id != "default":
+                        found = await hybrid_search(db, query=query, tenant_id="default", top_k=5)
+                    chunks = [
+                        {
+                            "chunk_id": c.chunk_id,
+                            "doc_key": c.doc_key,
+                            "title": c.title,
+                            "content": c.content,
+                            "rrf_score": c.rrf_score,
+                        }
+                        for c in found
+                    ]
         except Exception:
             chunks = []
 
@@ -349,6 +417,7 @@ def extract_contact_enrichment(text_body: str) -> dict[str, str]:
 
 def triage_investigate_node(state: OpsPilotState) -> dict[str, Any]:
     text_body = state.get("sanitized_text", "")
+    meta = state.get("metadata") or {}
     enrichment = extract_contact_enrichment(text_body)
     arguments: dict[str, Any] = {
         "project": "OPS",
@@ -359,9 +428,32 @@ def triage_investigate_node(state: OpsPilotState) -> dict[str, Any]:
         "email_summary": text_body[:1000],
         **enrichment,
     }
+    if meta.get("channel"):
+        arguments["channel"] = meta["channel"]
     proposed = {
         "tool_name": "create_issue_ticket",
         "arguments": arguments,
+    }
+    return {
+        "proposed_action": proposed,
+        "tool_calls": state.get("tool_calls", 0) + 1,
+    }
+
+
+def content_prepare_hitl_node(state: OpsPilotState) -> dict[str, Any]:
+    """Package a generated content draft into a HITL-gated draft_cms_post action."""
+    text_body = state.get("sanitized_text", "")
+    meta = state.get("metadata") or {}
+    first_line = next((line.strip() for line in text_body.splitlines() if line.strip()), "")
+    title = first_line[:120] if first_line else "OpsPilot CMS Draft"
+    proposed = {
+        "tool_name": "draft_cms_post",
+        "arguments": {
+            "title": title,
+            "markdown_body": state.get("draft", ""),
+            "channel": meta.get("channel") or "#general",
+            "tenant_id": state.get("tenant_id", "default"),
+        },
     }
     return {
         "proposed_action": proposed,
@@ -400,6 +492,7 @@ def build_opspilot_graph(checkpointer=None):
     builder.add_node("qa", qa_node)
     builder.add_node("content_generator", content_generator_node)
     builder.add_node("content_critic", content_critic_node)
+    builder.add_node("content_prepare_hitl", content_prepare_hitl_node)
     builder.add_node("triage_investigate", triage_investigate_node)
     builder.add_node("hitl_interrupt", hitl_interrupt_node)
     builder.add_node("execute_approved_action", execute_approved_action_node)
@@ -420,8 +513,9 @@ def build_opspilot_graph(checkpointer=None):
     builder.add_conditional_edges(
         "content_critic",
         _route_after_critic,
-        {"revise": "content_generator", "done": END},
+        {"revise": "content_generator", "done": "content_prepare_hitl"},
     )
+    builder.add_edge("content_prepare_hitl", "hitl_interrupt")
     builder.add_edge("triage_investigate", "hitl_interrupt")
     builder.add_edge("hitl_interrupt", "execute_approved_action")
     builder.add_edge("execute_approved_action", END)
@@ -432,12 +526,16 @@ def build_opspilot_graph(checkpointer=None):
 async def run_opspilot_event(job: dict[str, Any]) -> dict[str, Any]:
     """Execute one inbound_events job through LangGraph and persist HITL interrupts."""
     thread_id = job["thread_id"]
+    raw_meta = job.get("metadata") or {}
+    if isinstance(raw_meta, str):
+        raw_meta = json.loads(raw_meta)
     config = {"configurable": {"thread_id": thread_id}}
     initial_state: OpsPilotState = {
         "thread_id": thread_id,
         "tenant_id": job["tenant_id"],
         "source": job["source"],
         "sanitized_text": job["sanitized_text"],
+        "metadata": raw_meta,
     }
 
     async def _invoke(checkpointer: Any) -> tuple[dict[str, Any], bool]:

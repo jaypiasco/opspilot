@@ -63,8 +63,10 @@ def get_engine():
             kwargs["poolclass"] = NullPool
         else:
             kwargs["pool_pre_ping"] = True
-            kwargs["pool_size"] = 5
-            kwargs["max_overflow"] = 10
+            kwargs["pool_size"] = settings.db_pool_size
+            kwargs["max_overflow"] = settings.db_max_overflow
+            kwargs["pool_timeout"] = settings.db_pool_timeout_seconds
+            kwargs["pool_recycle"] = settings.db_pool_recycle_seconds
         _engine = create_async_engine(db_url, **kwargs)
     return _engine
 

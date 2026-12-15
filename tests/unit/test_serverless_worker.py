@@ -188,7 +188,15 @@ async def test_process_one_event_session_lifecycle_and_final_status(
     event_id = str(uuid.uuid4())
     timeline: list[str] = []
     update_params: list[dict[str, Any]] = []
+    dlq_events: list[tuple[str, dict[str, Any]]] = []
     session_counter = {"n": 0}
+
+    class _EventLogger:
+        def warning(self, event: str, **kwargs):
+            timeline.append("dlq_event")
+            dlq_events.append((event, kwargs))
+
+    monkeypatch.setattr(worker, "event_logger", _EventLogger())
 
     class _TrackedSession:
         def __init__(self, idx: int):
@@ -275,6 +283,13 @@ async def test_process_one_event_session_lifecycle_and_final_status(
     assert len(update_params) == 1
     assert update_params[0]["id"] == event_id
     assert update_params[0]["status"] == expected_status
+    if expected_status == "dlq":
+        assert timeline.index("s2_commit") < timeline.index("dlq_event")
+        assert dlq_events == [
+            ("worker.dlq.transitioned", {"event_id": event_id, "attempts": attempts})
+        ]
+    else:
+        assert dlq_events == []
 
 
 # ---------------------------------------------------------------------------
@@ -284,8 +299,10 @@ async def test_process_one_event_session_lifecycle_and_final_status(
 
 async def test_cron_and_admin_drain_auth_enforcement(monkeypatch):
     test_settings = Settings(
+        _env_file=None,
         cron_secret="cron-top-secret",
         opspilot_api_secret="api-top-secret",
+        enable_local_operator_auth=True,
         control_plane_jwt_secret="jwt-test-secret-0123456789abcdef0123456789",
     )
     monkeypatch.setattr(admin_router_mod, "get_settings", lambda: test_settings)
@@ -426,6 +443,80 @@ async def test_is_serverless_activates_null_pool(monkeypatch):
         assert isinstance(engine.pool, NullPool)
     finally:
         await core_db.dispose_engine()
+
+
+def test_persistent_pool_uses_bounded_settings(monkeypatch):
+    monkeypatch.setattr(
+        core_db,
+        "get_settings",
+        lambda: Settings(
+            database_url="postgresql+asyncpg://user:pass@localhost:5432/opspilot",
+            db_pool_size=3,
+            db_max_overflow=2,
+            db_pool_timeout_seconds=7,
+            db_pool_recycle_seconds=900,
+        ),
+    )
+    for var in ("VERCEL", "VERCEL_ENV", "SERVERLESS"):
+        monkeypatch.delenv(var, raising=False)
+    engine = core_db.get_engine()
+    assert engine.pool.size() == 3
+    assert engine.pool._max_overflow == 2
+    assert engine.pool._timeout == 7
+    assert engine.pool._recycle == 900
+    import asyncio
+
+    asyncio.run(core_db.dispose_engine())
+
+
+def test_api_inline_worker_is_explicit_opt_in(monkeypatch):
+    for var in ("VERCEL", "VERCEL_ENV", "SERVERLESS"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.delenv("RUN_INLINE_WORKER", raising=False)
+    assert api_main._should_run_inline_worker() is False
+    monkeypatch.setenv("RUN_INLINE_WORKER", "false")
+    assert api_main._should_run_inline_worker() is False
+    monkeypatch.setenv("RUN_INLINE_WORKER", "true")
+    assert api_main._should_run_inline_worker() is True
+    monkeypatch.setenv("SERVERLESS", "1")
+    assert api_main._should_run_inline_worker() is False
+
+
+async def test_standalone_worker_entrypoint_runs_worker_loop(monkeypatch):
+    calls = {}
+
+    class FakeLoop:
+        def add_signal_handler(self, signum, callback):
+            calls.setdefault("signals", []).append(signum)
+
+    async def fake_worker_loop(handler, stop_event):
+        calls["handler"] = handler
+        calls["stop_event"] = stop_event
+
+    monkeypatch.setattr(worker.asyncio, "get_running_loop", lambda: FakeLoop())
+    monkeypatch.setattr(worker, "worker_loop", fake_worker_loop)
+
+    async def fake_initialize_checkpointer():
+        calls["initialized"] = True
+        return True
+
+    async def fake_close_checkpointer():
+        calls["closed"] = True
+
+    async def fake_dispose_engine():
+        calls["engine_disposed"] = True
+
+    monkeypatch.setattr(worker, "_initialize_checkpointer", fake_initialize_checkpointer)
+    monkeypatch.setattr(worker, "_close_checkpointer", fake_close_checkpointer)
+    monkeypatch.setattr(worker, "dispose_engine", fake_dispose_engine)
+
+    await worker.run_worker()
+    assert calls["initialized"] is True
+    assert calls["closed"] is True
+    assert calls["engine_disposed"] is True
+    assert calls["handler"] is worker.default_event_handler
+    assert calls["stop_event"] is not None
+    assert len(calls["signals"]) == 2
 
 
 # ---------------------------------------------------------------------------

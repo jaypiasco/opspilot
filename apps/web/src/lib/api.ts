@@ -6,7 +6,7 @@ export function getApiBase(): string {
   if (typeof window !== "undefined") {
     const host = window.location.hostname;
     if (host !== "localhost" && host !== "127.0.0.1") {
-      return "/api";
+      return "";
     }
   }
   return "http://localhost:8000";
@@ -133,23 +133,6 @@ export async function fetchHealth(): Promise<HealthStatus> {
   return res.json();
 }
 
-export async function exchangeSupabaseSession(
-  accessToken: string
-): Promise<{ access_token: string; username: string }> {
-  const res = await fetch(`${getApiBase()}/auth/supabase`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ access_token: accessToken }),
-  });
-  if (!res.ok) {
-    throw new ApiError(
-      await parseErrorDetail(res, "Failed to verify Supabase session"),
-      res.status
-    );
-  }
-  return res.json();
-}
-
 export async function loginOperator(
   username: string,
   password: string
@@ -161,7 +144,7 @@ export async function loginOperator(
   });
   if (!res.ok) {
     throw new ApiError(
-      await parseErrorDetail(res, "Invalid operator credentials"),
+      await parseErrorDetail(res, "Invalid local operator credentials"),
       res.status
     );
   }

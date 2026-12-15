@@ -1,0 +1,25 @@
+FROM python:3.11-slim AS builder
+
+WORKDIR /build
+COPY pyproject.toml README.md ./
+COPY packages ./packages
+COPY services ./services
+RUN pip wheel --no-cache-dir --wheel-dir=/wheels .
+
+FROM python:3.11-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    MCP_TRANSPORT=streamable-http \
+    PORT=8001
+WORKDIR /app
+RUN groupadd --system --gid 10001 opspilot \
+    && useradd --system --uid 10001 --gid opspilot --home-dir /app opspilot
+COPY --from=builder /wheels /wheels
+RUN pip install --no-cache-dir --no-index --find-links=/wheels opspilot \
+    && rm -rf /wheels
+USER opspilot
+EXPOSE 8001
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=4).read()"]
+CMD ["python", "-m", "services.mcp_server.server"]

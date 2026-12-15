@@ -27,7 +27,6 @@ import { Separator } from "@/components/ui/separator";
 import {
   ApiError,
   drainQueue,
-  exchangeSupabaseSession,
   fetchDashboardData,
   fetchHealth,
   loginOperator,
@@ -38,7 +37,12 @@ import {
   type HitlItem,
   type ShadowRun,
 } from "@/lib/api";
-import { getSupabaseClient } from "@/lib/supabase";
+import {
+  clearCognitoSession,
+  completeGoogleSignIn,
+  getCognitoUsername,
+  signOutCognito,
+} from "@/lib/cognito";
 
 type NavTab = "hitl" | "shadow" | "audit" | "kb";
 
@@ -115,10 +119,8 @@ export default function ControlPlanePage() {
 
   const handleSignOut = useCallback(() => {
     if (typeof window !== "undefined") {
-      sessionStorage.removeItem("opspilot_jwt");
-      sessionStorage.removeItem("opspilot_user");
+      signOutCognito();
     }
-    void getSupabaseClient().auth.signOut();
     setToken("");
     setHitlItems([]);
     setShadowRuns([]);
@@ -157,88 +159,75 @@ export default function ControlPlanePage() {
 
   useEffect(() => {
     let active = true;
-    const supabase = getSupabaseClient();
-
-    async function completeSupabaseAuth(supabaseAccessToken: string) {
-      try {
-        const data = await exchangeSupabaseSession(supabaseAccessToken);
-        if (!active) return;
-        sessionStorage.setItem("opspilot_jwt", data.access_token);
-        sessionStorage.setItem("opspilot_user", data.username);
-        setOperatorName(data.username);
-        setToken(data.access_token);
-        setAuthError("");
-        await loadDashboard(data.access_token);
-      } catch (err) {
-        if (!active) return;
-        setAuthError(
-          err instanceof Error ? err.message : "Failed to verify Google sign-in."
-        );
+    const url = new URL(window.location.href);
+    const hasCallback =
+      url.searchParams.has("code") ||
+      url.searchParams.has("error") ||
+      url.searchParams.has("error_description");
+    const callback = hasCallback ? completeGoogleSignIn(url.toString()) : null;
+    const clearCallbackUrl = () => {
+      if (!hasCallback) return;
+      for (const key of ["code", "state", "error", "error_description"]) {
+        url.searchParams.delete(key);
       }
+      window.history.replaceState(null, "", url.pathname + url.search);
+    };
+    if (hasCallback) {
+      sessionStorage.removeItem("opspilot_jwt");
+      sessionStorage.removeItem("opspilot_user");
     }
 
-    const { data: authSub } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!active || !session?.access_token) return;
-      const existing = sessionStorage.getItem("opspilot_jwt");
-      if (!existing) {
-        void completeSupabaseAuth(session.access_token);
-      }
-    });
-
     void (async () => {
-      if (typeof window !== "undefined") {
-        const searchParams = new URLSearchParams(window.location.search);
-        const oauthError =
-          searchParams.get("error_description") ||
-          searchParams.get("error") ||
-          searchParams.get("auth_error");
-        if (oauthError) {
-          setAuthError(oauthError);
-        }
-        if (searchParams.has("code") || searchParams.has("error") || searchParams.has("error_description")) {
-          // Allow Supabase detectSessionInUrl to exchange ?code= first, then clean URL
-          setTimeout(() => {
-            if (!active) return;
-            const clean = new URLSearchParams(window.location.search);
-            clean.delete("code");
-            clean.delete("error");
-            clean.delete("error_description");
-            clean.delete("auth_error");
-            const qs = clean.toString();
-            window.history.replaceState(
-              null,
-              "",
-              window.location.pathname + (qs ? `?${qs}` : "")
-            );
-          }, 500);
-        }
+      if (hasCallback) {
+        setIsLoggingIn(true);
       }
+      try {
+        await checkHealth();
+        if (!active) return;
 
-      await checkHealth();
-      if (!active) return;
-      const saved =
-        typeof window !== "undefined" ? sessionStorage.getItem("opspilot_jwt") : null;
-      const savedUser =
-        typeof window !== "undefined" ? sessionStorage.getItem("opspilot_user") : null;
-      if (savedUser) setOperatorName(savedUser);
-      if (saved) {
-        setToken(saved);
-        await loadDashboard(saved);
-      } else {
-        const { data } = await supabase.auth.getSession();
-        if (active && data.session?.access_token) {
-          await completeSupabaseAuth(data.session.access_token);
+        if (callback) {
+          try {
+            const tokens = await callback;
+            clearCallbackUrl();
+            if (!active || !tokens) return;
+            const username = getCognitoUsername(tokens.id_token);
+            sessionStorage.setItem("opspilot_jwt", tokens.id_token);
+            sessionStorage.setItem("opspilot_user", username);
+            setOperatorName(username);
+            setToken(tokens.id_token);
+            setAuthError("");
+            await loadDashboard(tokens.id_token);
+          } catch (err) {
+            clearCallbackUrl();
+            clearCognitoSession();
+            if (!active) return;
+            setAuthError(
+              err instanceof Error ? err.message : "Failed to verify Google sign-in."
+            );
+          }
+          return;
+        }
+
+        const saved = sessionStorage.getItem("opspilot_jwt");
+        const savedUser = sessionStorage.getItem("opspilot_user");
+        if (savedUser) setOperatorName(savedUser);
+        if (saved) {
+          setToken(saved);
+          await loadDashboard(saved);
+        }
+      } finally {
+        if (active && hasCallback) {
+          setIsLoggingIn(false);
         }
       }
     })();
 
     return () => {
       active = false;
-      authSub.subscription.unsubscribe();
     };
   }, [checkHealth, loadDashboard]);
 
-  async function handleLogin(username: string, password: string) {
+  async function handleLocalLogin(username: string, password: string) {
     setAuthError("");
     setIsLoggingIn(true);
     try {
@@ -248,7 +237,7 @@ export default function ControlPlanePage() {
       setOperatorName(data.username);
       setToken(data.access_token);
       setBanner(null);
-      await Promise.all([loadDashboard(data.access_token), checkHealth()]);
+      await loadDashboard(data.access_token);
     } catch (err) {
       setAuthError(
         err instanceof Error ? err.message : "Unable to reach FastAPI backend."
@@ -300,8 +289,8 @@ export default function ControlPlanePage() {
   if (!token) {
     return (
       <LoginScreen
-        onLogin={handleLogin}
         authError={authError}
+        onLocalLogin={handleLocalLogin}
         isSubmitting={isLoggingIn}
       />
     );
