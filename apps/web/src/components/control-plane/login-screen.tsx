@@ -101,7 +101,6 @@ export function LoginScreen({
         </div>
 
         <div className="my-12 max-w-xl space-y-6 lg:my-0">
-          <p className="micro-label text-primary">OPERATOR ACCESS</p>
           <h1 className="font-serif text-4xl font-normal leading-[1.12] tracking-[-0.02em] text-foreground text-balance sm:text-5xl">
             Every agent action, reviewed before it runs.
           </h1>
@@ -133,23 +132,19 @@ export function LoginScreen({
       >
         <div className="mx-auto w-full max-w-sm space-y-6">
           <div className="space-y-1.5">
-            <span className="micro-label block text-muted-foreground">
-              OPERATOR SESSION
-            </span>
             <h2 className="font-serif text-2xl font-normal tracking-tight text-foreground">
               Sign in to OpsPilot
             </h2>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              Use your organization Google account or local operator
-              credentials.
+              Continue with your Google account to open your workspace.
             </p>
           </div>
 
-          <div className="space-y-5 rounded-md border border-border bg-card p-6 shadow-none">
+          <div className="space-y-4 rounded-md border border-border bg-card p-6 shadow-none">
             <Button
               type="button"
               variant="outline"
-              className="h-10 w-full border-border bg-background font-medium text-foreground shadow-none hover:bg-secondary"
+              className="h-11 w-full rounded-md border-border bg-background text-sm font-medium text-foreground shadow-none hover:bg-secondary"
               onClick={handleGoogleSignIn}
               disabled={!cognitoConfigured || isGoogleLoading || isSubmitting}
             >
@@ -177,17 +172,15 @@ export function LoginScreen({
 
             {!cognitoConfigured && (
               <p className="text-xs text-muted-foreground">
-                Google SSO is not configured for this deployment.
+                Google sign-in is not configured for this deployment.
               </p>
             )}
 
             {localAuthEnabled && onLocalLogin && (
               <>
-                <div className="relative flex items-center py-0.5">
+                <div className="relative flex items-center py-1">
                   <Separator className="flex-1" />
-                  <span className="micro-label px-2.5 text-[10px] text-muted-foreground">
-                    Local Operator
-                  </span>
+                  <span className="px-3 text-xs text-muted-foreground">or</span>
                   <Separator className="flex-1" />
                 </div>
 
@@ -209,7 +202,7 @@ export function LoginScreen({
                       value={username}
                       onChange={(event) => setUsername(event.target.value)}
                       placeholder="admin…"
-                      className="h-9 bg-background shadow-none"
+                      className="h-10 bg-background shadow-none"
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -228,12 +221,12 @@ export function LoginScreen({
                       value={password}
                       onChange={(event) => setPassword(event.target.value)}
                       placeholder="••••••••"
-                      className="h-9 bg-background shadow-none"
+                      className="h-10 bg-background shadow-none"
                     />
                   </div>
                   <Button
                     type="submit"
-                    className="h-9 w-full bg-primary text-primary-foreground shadow-none hover:bg-[#1f4f3a]"
+                    className="h-10 w-full bg-primary text-primary-foreground shadow-none hover:bg-[#1f4f3a]"
                     disabled={isSubmitting}
                   >
                     {isSubmitting ? (

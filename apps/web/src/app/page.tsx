@@ -335,7 +335,7 @@ export default function ControlPlanePage() {
 
         {/* Live Status */}
         <div className="flex items-center justify-between rounded-sm border border-border bg-card px-2.5 py-1.5 text-xs">
-          <span className="flex items-center gap-1.5 font-medium text-foreground">
+          <span className="flex items-center gap-2 text-foreground">
             <span
               className={`h-2 w-2 rounded-full ${
                 healthError
@@ -350,11 +350,10 @@ export default function ControlPlanePage() {
               {healthError
                 ? "API Offline"
                 : dbConnected
-                  ? "System Live"
+                  ? "Connected"
                   : "DB Degraded"}
             </span>
           </span>
-          <span className="font-mono text-[10px] text-muted-foreground">v0.1.0</span>
         </div>
 
         {/* Navigation */}
