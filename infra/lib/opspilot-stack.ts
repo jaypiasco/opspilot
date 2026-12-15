@@ -734,7 +734,6 @@ export class OpsPilotStack extends cdk.Stack {
           StringEquals: {
             "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
             "token.actions.githubusercontent.com:sub": `repo:${GITHUB_REPOSITORY}:environment:production`,
-            "token.actions.githubusercontent.com:ref": "refs/heads/main",
           },
         },
         "sts:AssumeRoleWithWebIdentity",

@@ -292,6 +292,22 @@ describe("OpsPilotStack", () => {
     template.hasOutput("EnableLocalOperatorAuth", {});
     template.hasOutput("PublicHostname", {});
     template.hasOutput("LoadBalancerDnsName", {});
+    template.hasResourceProperties("AWS::IAM::Role", {
+      RoleName: "opspilot-github-actions-deploy",
+      AssumeRolePolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Action: "sts:AssumeRoleWithWebIdentity",
+            Condition: {
+              StringEquals: {
+                "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+                "token.actions.githubusercontent.com:sub": "repo:jaypiasco/opspilot:environment:production",
+              },
+            },
+          }),
+        ]),
+      },
+    });
   });
 
   test("supports enableGoogleAuth=false with local operator secrets and omits Cognito", () => {
