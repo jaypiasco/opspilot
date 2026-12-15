@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BookOpen, FileUp, Plus, Search } from "lucide-react";
+import { FileUp, Plus, Search } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -211,10 +211,8 @@ export function KnowledgeBaseView({ token }: KnowledgeBaseViewProps) {
       {!hasSearched ? (
         <Card className="border-border bg-card shadow-none">
           <CardContent className="flex flex-col items-center justify-center py-14 text-center">
-            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-sm border border-[#c5d9cd] bg-[#ebf2ee] text-[#2b5b45]">
-              <BookOpen className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <p className="font-serif text-lg font-normal text-foreground">
+            <p className="micro-label text-muted-foreground">RETRIEVAL INDEX</p>
+            <p className="mt-2 font-serif text-lg font-normal text-foreground">
               Search or ingest knowledge documents
             </p>
             <p className="mt-1 max-w-md text-xs text-muted-foreground">
