@@ -40,9 +40,12 @@
         "resource": "message",
         "operation": "post",
         "select": "channel",
-        "channelId": { "__rl": true, "mode": "name", "value": "#general" },
+        "channelId": { "__rl": true, "mode": "name", "value": "#support-opspilot" },
         "messageType": "text",
-        "text": "=OpsPilot scheduled executive digest trigger failed: {{ $json.error?.message || $json.message || \"unknown error\" }}"
+        "text": "=OpsPilot scheduled executive digest trigger failed: {{ $json.error?.message || $json.message || \"unknown error\" }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
       }
     }
   ],
