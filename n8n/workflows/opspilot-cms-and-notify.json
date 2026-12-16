@@ -81,7 +81,10 @@
           "value": "={{ $(\"OpsPilot CMS Webhook\").item.json.body?.channel || $(\"OpsPilot CMS Webhook\").item.json.channel || \"#support-opspilot\" }}"
         },
         "messageType": "text",
-        "text": "=New OpsPilot CMS draft saved to Google Drive: {{ $(\"Save Draft to Google Drive\").item.json.name || $(\"OpsPilot CMS Webhook\").item.json.body?.title || \"Untitled\" }} (https://drive.google.com/file/d/{{ $(\"Save Draft to Google Drive\").item.json.id }}/view)"
+        "text": "=New OpsPilot CMS draft saved to Google Drive: {{ $(\"Save Draft to Google Drive\").item.json.name || $(\"OpsPilot CMS Webhook\").item.json.body?.title || \"Untitled\" }} (https://drive.google.com/file/d/{{ $(\"Save Draft to Google Drive\").item.json.id }}/view)",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
       }
     },
     {
@@ -103,7 +106,10 @@
           "value": "={{ $(\"OpsPilot CMS Webhook\").item.json.body?.channel || $(\"OpsPilot CMS Webhook\").item.json.channel || \"#support-opspilot\" }}"
         },
         "messageType": "text",
-        "text": "=OpsPilot CMS sync failed for {{ $(\"OpsPilot CMS Webhook\").item.json.body?.title || \"Untitled\" }}"
+        "text": "=OpsPilot CMS sync failed for {{ $(\"OpsPilot CMS Webhook\").item.json.body?.title || \"Untitled\" }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
       }
     }
   ],

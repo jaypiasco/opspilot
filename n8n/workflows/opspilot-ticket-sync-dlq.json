@@ -150,9 +150,27 @@
         "channelId": {
           "__rl": true,
           "mode": "name",
-          "value": "={{ $(\"OpsPilot Ticket Webhook\").item.json.body?.channel || \"#general\" }}"
+          "value": "={{ $(\"OpsPilot Ticket Webhook\").item.json.body?.channel || $(\"OpsPilot Ticket Webhook\").item.json.channel || \"#support-opspilot\" }}"
         },
-        "text": "=OpsPilot created Jira ticket: {{ $('Create Jira Issue').item.json.key }}"
+        "text": "=OpsPilot created Jira ticket: <{{ $('Create Jira Issue').item.json.self ? $('Create Jira Issue').item.json.self.replace(/\\/rest\\/api\\/.*$/, '/browse/' + ($('Create Jira Issue').item.json.key || '')) : 'https://johnpaulelias101.atlassian.net/browse/' + ($('Create Jira Issue').item.json.key || '') }}|{{ $('Create Jira Issue').item.json.key || 'View Ticket' }}>",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "telegram-ok",
+      "name": "Notify Telegram Success",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1120, 0],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "chatId": "={{ $(\"OpsPilot Ticket Webhook\").item.json.body?.chat_id || $(\"OpsPilot Ticket Webhook\").item.json.chat_id || \"\" }}",
+        "text": "=OpsPilot created Jira ticket: {{ $('Create Jira Issue').item.json.key }} ({{ $('Create Jira Issue').item.json.self ? $('Create Jira Issue').item.json.self.replace(/\\/rest\\/api\\/.*$/, '/browse/' + ($('Create Jira Issue').item.json.key || '')) : 'https://johnpaulelias101.atlassian.net/browse/' + ($('Create Jira Issue').item.json.key || '') }})"
       }
     },
     {
@@ -208,6 +226,11 @@
       "main": [
         [{"node": "Notify Slack Success", "type": "main", "index": 0}],
         [{"node": "Notify Slack Success", "type": "main", "index": 0}]
+      ]
+    },
+    "Notify Slack Success": {
+      "main": [
+        [{"node": "Notify Telegram Success", "type": "main", "index": 0}]
       ]
     }
   }
