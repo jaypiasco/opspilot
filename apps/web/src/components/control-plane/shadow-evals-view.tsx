@@ -143,14 +143,17 @@ export function ShadowEvalsView({ runs, metrics }: ShadowEvalsViewProps) {
             </CardHeader>
             <CardContent className="space-y-3 p-4">
               {chartRuns.map((run) => {
+                const shadowRan = run.shadow_latency_ms > 0;
                 const primaryPct = Math.max(
                   4,
                   Math.round((run.primary_latency_ms / maxLatency) * 100)
                 );
-                const shadowPct = Math.max(
-                  4,
-                  Math.round((run.shadow_latency_ms / maxLatency) * 100)
-                );
+                const shadowPct = shadowRan
+                  ? Math.max(
+                      4,
+                      Math.round((run.shadow_latency_ms / maxLatency) * 100)
+                    )
+                  : 0;
                 return (
                   <div key={run.id} className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2 text-xs">
@@ -158,7 +161,8 @@ export function ShadowEvalsView({ runs, metrics }: ShadowEvalsViewProps) {
                         {run.workflow}
                       </span>
                       <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
-                        {run.primary_latency_ms} ms / {run.shadow_latency_ms} ms
+                        {run.primary_latency_ms} ms /{" "}
+                        {shadowRan ? `${run.shadow_latency_ms} ms` : "not run"}
                       </span>
                     </div>
                     <div className="space-y-1">
@@ -207,6 +211,7 @@ export function ShadowEvalsView({ runs, metrics }: ShadowEvalsViewProps) {
               </TableHeader>
               <TableBody>
                 {filtered.map((r) => {
+                  const shadowRan = r.shadow_latency_ms > 0;
                   const latencyDelta = r.shadow_latency_ms - r.primary_latency_ms;
                   const costDelta = r.shadow_cost_usd - r.primary_cost_usd;
                   return (
@@ -230,35 +235,57 @@ export function ShadowEvalsView({ runs, metrics }: ShadowEvalsViewProps) {
                         <span className="font-medium text-foreground">
                           {r.primary_latency_ms} ms
                         </span>{" "}
-                        <span className="text-muted-foreground">
-                          vs {r.shadow_latency_ms} ms
-                        </span>
-                        <span
-                          className={`ml-1.5 font-mono text-[11px] ${
-                            latencyDelta <= 0
-                              ? "text-[#2b5b45]"
-                              : "text-[#b45309]"
-                          }`}
-                        >
-                          ({latencyDelta > 0 ? `+${latencyDelta}` : latencyDelta}{" "}
-                          ms)
-                        </span>
+                        {shadowRan ? (
+                          <>
+                            <span className="text-muted-foreground">
+                              vs {r.shadow_latency_ms} ms
+                            </span>
+                            <span
+                              className={`ml-1.5 font-mono text-[11px] ${
+                                latencyDelta <= 0
+                                  ? "text-[#2b5b45]"
+                                  : "text-[#b45309]"
+                              }`}
+                            >
+                              (
+                              {latencyDelta > 0
+                                ? `+${latencyDelta}`
+                                : latencyDelta}{" "}
+                              ms)
+                            </span>
+                          </>
+                        ) : (
+                          <span className="text-muted-foreground">
+                            vs —{" "}
+                            <span className="ml-1 font-mono text-[11px]">
+                              (not run)
+                            </span>
+                          </span>
+                        )}
                       </TableCell>
                       <TableCell className="py-3 text-xs tabular-nums">
                         <span className="font-medium text-foreground">
                           ${r.primary_cost_usd.toFixed(5)}
                         </span>{" "}
-                        <span className="text-muted-foreground">
-                          vs ${r.shadow_cost_usd.toFixed(5)}
-                        </span>
-                        <span
-                          className={`ml-1.5 font-mono text-[11px] ${
-                            costDelta <= 0 ? "text-[#2b5b45]" : "text-[#b45309]"
-                          }`}
-                        >
-                          ({costDelta > 0 ? "+" : ""}
-                          {costDelta.toFixed(5)})
-                        </span>
+                        {shadowRan ? (
+                          <>
+                            <span className="text-muted-foreground">
+                              vs ${r.shadow_cost_usd.toFixed(5)}
+                            </span>
+                            <span
+                              className={`ml-1.5 font-mono text-[11px] ${
+                                costDelta <= 0
+                                  ? "text-[#2b5b45]"
+                                  : "text-[#b45309]"
+                              }`}
+                            >
+                              ({costDelta > 0 ? "+" : ""}
+                              {costDelta.toFixed(5)})
+                            </span>
+                          </>
+                        ) : (
+                          <span className="text-muted-foreground">vs —</span>
+                        )}
                       </TableCell>
                       <TableCell className="py-3 text-right tabular-nums">
                         {r.quality_score != null ? (
