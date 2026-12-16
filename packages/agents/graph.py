@@ -206,6 +206,29 @@ def _parse_mcp_search_chunks(result: Any) -> list[dict[str, Any]]:
     ]
 
 
+def _format_document_sources(chunks: list[dict[str, Any]], *, source: str) -> list[str]:
+    """Deduplicate retrieved chunks into clean per-document labels or Google Drive links."""
+    seen: set[str] = set()
+    formatted: list[str] = []
+    for chunk in chunks[:5]:
+        doc_key = str(chunk.get("doc_key") or "").strip()
+        title = str(chunk.get("title") or "").strip()
+        dedup_key = doc_key or title
+        if not dedup_key or dedup_key in seen:
+            continue
+        seen.add(dedup_key)
+        label = title or doc_key
+        if doc_key.startswith("gdrive-") and len(doc_key) > len("gdrive-"):
+            file_id = doc_key[len("gdrive-") :]
+            drive_url = f"https://drive.google.com/file/d/{file_id}/view"
+            formatted.append(
+                f"<{drive_url}|{label}>" if source == "slack" else f"{label} ({drive_url})"
+            )
+        else:
+            formatted.append(label)
+    return formatted
+
+
 async def qa_node(state: OpsPilotState) -> dict[str, Any]:
     query = state.get("sanitized_text", "")
     tenant_id = state.get("tenant_id", "default")
@@ -290,10 +313,15 @@ async def qa_node(state: OpsPilotState) -> dict[str, Any]:
         }
 
     context_block = "\n".join(
-        f"[{c['doc_key']}:{c['chunk_id']}] {c['content']}" for c in chunks[:5]
+        f"[{(c.get('title') or c.get('doc_key') or 'Document').strip()}] {c['content']}"
+        for c in chunks[:5]
     )
     resp = generate_with_fallback(
-        system_prompt=_SYSTEM_GUARD + " Answer strictly from the provided context and include inline [doc_key:chunk_id] citations.",
+        system_prompt=(
+            _SYSTEM_GUARD
+            + " Answer strictly from the provided context. "
+            "Do not include chunk IDs or UUIDs in your answer."
+        ),
         user_prompt=f"Context:\n{context_block}\n\nQuestion:\n{query}",
         thread_id=state.get("thread_id", "unknown"),
         tenant_id=tenant_id,
@@ -589,11 +617,15 @@ async def run_opspilot_event(job: dict[str, Any]) -> dict[str, Any]:
         raw_meta = job.get("metadata") or {}
         if isinstance(raw_meta, str):
             raw_meta = json.loads(raw_meta)
+        display_sources = _format_document_sources(
+            result.get("retrieved_chunks") or [],
+            source=job["source"],
+        ) or result.get("citations")
         reply_result = await dispatch_channel_reply(
             source=job["source"],
             metadata=raw_meta,
             answer=result["answer"],
-            citations=result.get("citations"),
+            citations=display_sources,
         )
         try:
             factory = get_session_factory()

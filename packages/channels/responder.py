@@ -8,11 +8,22 @@ from packages.core.config import get_settings
 logger = logging.getLogger("opspilot.channels")
 
 
+def _clean_source_label(raw: str) -> str:
+    s = raw.strip()
+    if s.startswith("<https://") or s.startswith("<http://"):
+        return s
+    if ":" in s and not s.startswith(("http://", "https://")):
+        s = s.split(":", 1)[0]
+    return f"`{s}`" if s else ""
+
+
 def _format_reply_text(answer: str, citations: list[str] | None = None) -> str:
     text = (answer or "").strip()
     if citations:
-        unique = list(dict.fromkeys(citations))
-        text = f"{text}\n\nSources: " + ", ".join(f"`{c}`" for c in unique[:5])
+        cleaned = [c for c in (_clean_source_label(item) for item in citations) if c]
+        unique = list(dict.fromkeys(cleaned))
+        if unique:
+            text = f"{text}\n\nSources: " + ", ".join(unique[:5])
     return text
 
 
