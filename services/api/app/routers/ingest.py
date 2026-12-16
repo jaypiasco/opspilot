@@ -183,6 +183,12 @@ async def ingest_slack(
     event = payload.get("event", {})
     if event.get("bot_id"):
         return {"accepted": True, "ignored": "bot_message"}
+    subtype = event.get("subtype")
+    if subtype and subtype not in ("file_share", "thread_broadcast"):
+        return {"accepted": True, "ignored": f"subtype:{subtype}"}
+    raw_text = event.get("text", "")
+    if not str(raw_text).strip():
+        return {"accepted": True, "ignored": "empty_message"}
 
     event_id = payload.get("event_id") or event.get("client_msg_id") or event.get("ts", "unknown")
     tenant_id = payload.get("team_id", "default")
