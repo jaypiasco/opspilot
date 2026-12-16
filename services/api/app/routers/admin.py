@@ -325,6 +325,28 @@ async def get_control_plane_metrics(
     )
     budgets_res = await db.execute(text("SELECT * FROM tenant_budgets ORDER BY tenant_id"))
     cache_stats = get_embedding_cache_stats()
+    try:
+        cache_res = await db.execute(
+            text(
+                "SELECT COALESCE(SUM(hits), 0) AS hits, COALESCE(SUM(misses), 0) AS misses "
+                "FROM embedding_cache_metrics"
+            )
+        )
+        cache_row = cache_res.fetchone()
+        if cache_row is not None:
+            db_hits = int(cache_row.hits or 0)
+            db_misses = int(cache_row.misses or 0)
+            if db_hits + db_misses > 0 and cache_stats["total_requests"] == 0:
+                total = db_hits + db_misses
+                cache_stats = {
+                    "hits": db_hits,
+                    "misses": db_misses,
+                    "total_requests": total,
+                    "hit_rate": round(db_hits / total, 4),
+                }
+    except Exception:
+        # Table may not exist in minimal/test schemas; keep in-memory cache stats.
+        pass
     return {
         "events_by_status": {r.status: r.cnt for r in events_res.fetchall()},
         "shadow_summary": dict(shadow_res.fetchone()._mapping),
