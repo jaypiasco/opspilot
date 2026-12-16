@@ -59,7 +59,7 @@
         "sendBody": true,
         "contentType": "json",
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ name: $('OpsPilot CMS Webhook').item.json.body?.title || $('OpsPilot CMS Webhook').item.json.title || 'OpsPilot Draft', postBody: $('OpsPilot CMS Webhook').item.json.body?.markdown_body || $('OpsPilot CMS Webhook').item.json.markdown_body || '', state: 'DRAFT', ...($('OpsPilot CMS Webhook').item.json.body?.content_group_id ? { contentGroupId: $('OpsPilot CMS Webhook').item.json.body.content_group_id } : {}) }) }}"
+        "jsonBody": "={{ JSON.stringify({ name: $('OpsPilot CMS Webhook').item.json.body?.title || $('OpsPilot CMS Webhook').item.json.title || 'OpsPilot Draft', postBody: $('OpsPilot CMS Webhook').item.json.body?.html_body || $('OpsPilot CMS Webhook').item.json.html_body || $('OpsPilot CMS Webhook').item.json.body?.markdown_body || $('OpsPilot CMS Webhook').item.json.markdown_body || '', state: 'DRAFT', contentGroupId: $('OpsPilot CMS Webhook').item.json.body?.content_group_id || $('OpsPilot CMS Webhook').item.json.content_group_id || '447664517876', ...($('OpsPilot CMS Webhook').item.json.body?.slug || $('OpsPilot CMS Webhook').item.json.slug ? { slug: $('OpsPilot CMS Webhook').item.json.body?.slug || $('OpsPilot CMS Webhook').item.json.slug } : {}) }) }}"
       }
     },
     {
@@ -78,7 +78,7 @@
         "channelId": {
           "__rl": true,
           "mode": "name",
-          "value": "={{ $(\"OpsPilot CMS Webhook\").item.json.body?.channel || \"#general\" }}"
+          "value": "={{ $(\"OpsPilot CMS Webhook\").item.json.body?.channel || $(\"OpsPilot CMS Webhook\").item.json.channel || \"#support-opspilot\" }}"
         },
         "messageType": "text",
         "text": "=New OpsPilot CMS draft saved to Google Drive: {{ $(\"Save Draft to Google Drive\").item.json.name || $(\"OpsPilot CMS Webhook\").item.json.body?.title || \"Untitled\" }} (https://drive.google.com/file/d/{{ $(\"Save Draft to Google Drive\").item.json.id }}/view)"
@@ -100,7 +100,7 @@
         "channelId": {
           "__rl": true,
           "mode": "name",
-          "value": "={{ $(\"OpsPilot CMS Webhook\").item.json.body?.channel || \"#general\" }}"
+          "value": "={{ $(\"OpsPilot CMS Webhook\").item.json.body?.channel || $(\"OpsPilot CMS Webhook\").item.json.channel || \"#support-opspilot\" }}"
         },
         "messageType": "text",
         "text": "=OpsPilot CMS sync failed for {{ $(\"OpsPilot CMS Webhook\").item.json.body?.title || \"Untitled\" }}"

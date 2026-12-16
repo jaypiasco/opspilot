@@ -258,7 +258,7 @@ async def test_create_ticket_input_accepts_and_forwards_hubspot_enrichment(monke
                 "tool_calls": 1,
             },
             "OpsPilot CMS Draft",
-            "#general",
+            "#support-opspilot",
         ),
     ],
 )
@@ -343,3 +343,40 @@ async def test_ingest_slack_ignores_subtype_and_empty_messages(monkeypatch):
     assert deleted_resp.json() == {"accepted": True, "ignored": "subtype:message_deleted"}
     assert empty_resp.status_code == 202
     assert empty_resp.json() == {"accepted": True, "ignored": "empty_message"}
+
+
+def test_cms_blog_routing_title_extraction_and_html_conversion():
+    from packages.agents.graph import classify_route, markdown_to_html
+
+    assert classify_route("Write a blog draft about the 500 outage") == "content"
+    assert classify_route("Incident alert: 500 error rate spike, create a Jira ticket") == "triage"
+
+    md = (
+        "# Redis Latency Mitigation Guide\n\n"
+        "A quick **playbook** with `redis-cli` steps.\n\n"
+        "## Steps\n"
+        "- Check slowlog\n"
+        "- Failover replica\n"
+    )
+    html_out = markdown_to_html(md)
+    assert "<h1>Redis Latency Mitigation Guide</h1>" in html_out
+    assert "<strong>playbook</strong>" in html_out
+    assert "<code>redis-cli</code>" in html_out
+    assert "<h2>Steps</h2>" in html_out
+    assert "<ul>\n<li>Check slowlog</li>\n<li>Failover replica</li>\n</ul>" in html_out
+
+    out = content_prepare_hitl_node(
+        {
+            "sanitized_text": '<untrusted_signal source="cron">\nGenerate digest\n</untrusted_signal>',
+            "draft": md,
+            "tenant_id": "T0C1L21R0CU",
+            "metadata": {},
+            "tool_calls": 1,
+        }
+    )
+    args = out["proposed_action"]["arguments"]
+    assert args["title"] == "Redis Latency Mitigation Guide"
+    assert args["slug"] == "redis-latency-mitigation-guide"
+    assert args["content_group_id"] == "447664517876"
+    assert args["channel"] == "#support-opspilot"
+    assert "<h1>Redis Latency Mitigation Guide</h1>" in args["html_body"]
