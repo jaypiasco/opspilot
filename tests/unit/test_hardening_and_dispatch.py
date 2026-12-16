@@ -71,3 +71,36 @@ async def test_dispatch_channel_reply_slack_and_telegram(monkeypatch):
         )
         assert res_tg["sent"] is True
         assert res_tg["chat_id"] == 42
+
+
+def test_slack_sources_format_document_links_without_chunk_uuids():
+    from packages.agents.graph import _format_document_sources
+    from packages.channels.responder import _format_reply_text
+
+    chunks = [
+        {
+            "doc_key": "gdrive-1akP-mk14qFuOHaOxO00BiCIz9es3XWZQ",
+            "title": "OpsPilot Production Operations Runbook",
+            "chunk_id": "4b5a899c-b1ef-4f37-a559-eba6cc8a6fbd",
+        },
+        {
+            "doc_key": "gdrive-1akP-mk14qFuOHaOxO00BiCIz9es3XWZQ",
+            "title": "OpsPilot Production Operations Runbook",
+            "chunk_id": "8d25d53a-c015-45d3-a1fa-52b27da73d2c",
+        },
+    ]
+    sources = _format_document_sources(chunks, source="slack")
+    assert sources == [
+        "<https://drive.google.com/file/d/1akP-mk14qFuOHaOxO00BiCIz9es3XWZQ/view|OpsPilot Production Operations Runbook>"
+    ]
+    reply = _format_reply_text("Use ECS rollback.", sources)
+    assert reply == (
+        "Use ECS rollback.\n\nSources: "
+        "<https://drive.google.com/file/d/1akP-mk14qFuOHaOxO00BiCIz9es3XWZQ/view|OpsPilot Production Operations Runbook>"
+    )
+    # Fallback raw citations also strip chunk UUIDs and deduplicate
+    fallback = _format_reply_text(
+        "Use ECS rollback.",
+        ["runbook-redis:uuid-1", "runbook-redis:uuid-2"],
+    )
+    assert fallback == "Use ECS rollback.\n\nSources: `runbook-redis`"
