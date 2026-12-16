@@ -318,7 +318,7 @@ async def get_control_plane_metrics(
                 COALESCE(SUM(primary_cost_usd), 0) AS primary_cost_usd,
                 COALESCE(SUM(shadow_cost_usd), 0) AS shadow_cost_usd,
                 COALESCE(AVG(primary_latency_ms), 0) AS avg_primary_latency_ms,
-                COALESCE(AVG(shadow_latency_ms), 0) AS avg_shadow_latency_ms
+                COALESCE(AVG(NULLIF(shadow_latency_ms, 0)), 0) AS avg_shadow_latency_ms
             FROM shadow_eval_runs
             """
         )
