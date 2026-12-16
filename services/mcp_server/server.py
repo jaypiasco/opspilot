@@ -159,7 +159,10 @@ class CreateTicketInput(BaseModel):
 class DraftCmsPostInput(BaseModel):
     title: str = Field(min_length=3, max_length=200)
     markdown_body: str = Field(min_length=10)
-    channel: str = "blog"
+    html_body: str = ""
+    slug: str = ""
+    content_group_id: str = ""
+    channel: str = "#support-opspilot"
     tenant_id: str = "default"
     idempotency_key: str
     hitl_approval_token: str

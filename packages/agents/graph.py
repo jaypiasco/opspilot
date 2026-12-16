@@ -1,4 +1,5 @@
 import asyncio
+import html
 import inspect
 import json
 import logging
@@ -172,6 +173,10 @@ def classify_route(sanitized_text: str) -> RouteType:
     has_action_verb = any(k in lower for k in ("create ", "open ", "draft ", "generate ", "write ", "investigate ", "trigger "))
     if is_question and not has_action_verb:
         return "qa"
+    has_content_noun = any(k in lower for k in ("draft", "blog", "cms", "newsletter"))
+    has_ticket_noun = any(k in lower for k in ("jira", "ticket"))
+    if has_action_verb and has_content_noun and not has_ticket_noun:
+        return "content"
     if any(k in lower for k in ("outage", "500", "incident", "ticket", "jira", "alert", "error rate", "down")):
         return "triage"
     if any(k in lower for k in ("draft", "blog", "digest", "brief", "announcement", "cms", "newsletter")):
@@ -229,80 +234,87 @@ def _format_document_sources(chunks: list[dict[str, Any]], *, source: str) -> li
     return formatted
 
 
-async def qa_node(state: OpsPilotState) -> dict[str, Any]:
-    query = state.get("sanitized_text", "")
-    tenant_id = state.get("tenant_id", "default")
-    chunks: list[dict[str, Any]] = state.get("retrieved_chunks") or []
-
-    if not chunks:
-        try:
-            settings = get_settings()
-            if settings.mcp_server_url:
-                headers = (
-                    {"Authorization": f"Bearer {settings.mcp_auth_token}"}
-                    if settings.mcp_auth_token
-                    else {}
-                )
-                async with create_mcp_http_client(headers=headers) as http_client:
-                    async with streamable_http_client(
-                        settings.mcp_server_url,
-                        http_client=http_client,
-                    ) as (read_stream, write_stream, *_):
-                        async with ClientSession(read_stream, write_stream) as session:
-                            await session.initialize()
-                            result = await session.call_tool(
+async def _retrieve_kb_chunks(query: str, tenant_id: str, thread_id: str) -> list[dict[str, Any]]:
+    """Retrieve relevant KB chunks via MCP or direct hybrid_search."""
+    if not query.strip():
+        return []
+    try:
+        settings = get_settings()
+        if settings.mcp_server_url:
+            headers = (
+                {"Authorization": f"Bearer {settings.mcp_auth_token}"}
+                if settings.mcp_auth_token
+                else {}
+            )
+            async with create_mcp_http_client(headers=headers) as http_client:
+                async with streamable_http_client(
+                    settings.mcp_server_url,
+                    http_client=http_client,
+                ) as (read_stream, write_stream, *_):
+                    async with ClientSession(read_stream, write_stream) as session:
+                        await session.initialize()
+                        result = await session.call_tool(
+                            "search_runbooks",
+                            {
+                                "params": {
+                                    "query": query,
+                                    "tenant_id": tenant_id,
+                                    "top_k": 5,
+                                    "role_scopes": None,
+                                    "caller_role": "agent_reader",
+                                }
+                            },
+                        )
+                        chunks = _parse_mcp_search_chunks(result)
+                        if not chunks and tenant_id != "default":
+                            fallback_result = await session.call_tool(
                                 "search_runbooks",
                                 {
                                     "params": {
                                         "query": query,
-                                        "tenant_id": tenant_id,
+                                        "tenant_id": "default",
                                         "top_k": 5,
                                         "role_scopes": None,
                                         "caller_role": "agent_reader",
                                     }
                                 },
                             )
-                            chunks = _parse_mcp_search_chunks(result)
-                            if not chunks and tenant_id != "default":
-                                fallback_result = await session.call_tool(
-                                    "search_runbooks",
-                                    {
-                                        "params": {
-                                            "query": query,
-                                            "tenant_id": "default",
-                                            "top_k": 5,
-                                            "role_scopes": None,
-                                            "caller_role": "agent_reader",
-                                        }
-                                    },
-                                )
-                                chunks = _parse_mcp_search_chunks(fallback_result)
-            else:
-                factory = get_session_factory()
-                async with factory() as db:
-                    found = await hybrid_search(db, query=query, tenant_id=tenant_id, top_k=5)
-                    if not found and tenant_id != "default":
-                        found = await hybrid_search(db, query=query, tenant_id="default", top_k=5)
-                    chunks = [
-                        {
-                            "chunk_id": c.chunk_id,
-                            "doc_key": c.doc_key,
-                            "title": c.title,
-                            "content": c.content,
-                            "rrf_score": c.rrf_score,
-                        }
-                        for c in found
-                    ]
-        except Exception as exc:
-            logger.warning(
-                "mcp_qa_search_failed thread_id=%s tenant_id=%s mcp_enabled=%s error_type=%s error=%s",
-                state.get("thread_id", "unknown"),
-                tenant_id,
-                bool(settings.mcp_server_url) if "settings" in locals() else False,
-                type(exc).__name__,
-                str(exc)[:300],
-            )
-            chunks = []
+                            chunks = _parse_mcp_search_chunks(fallback_result)
+                        return chunks
+        factory = get_session_factory()
+        async with factory() as db:
+            found = await hybrid_search(db, query=query, tenant_id=tenant_id, top_k=5)
+            if not found and tenant_id != "default":
+                found = await hybrid_search(db, query=query, tenant_id="default", top_k=5)
+            return [
+                {
+                    "chunk_id": c.chunk_id,
+                    "doc_key": c.doc_key,
+                    "title": c.title,
+                    "content": c.content,
+                    "rrf_score": c.rrf_score,
+                }
+                for c in found
+            ]
+    except Exception as exc:
+        logger.warning(
+            "mcp_qa_search_failed thread_id=%s tenant_id=%s mcp_enabled=%s error_type=%s error=%s",
+            thread_id,
+            tenant_id,
+            bool(settings.mcp_server_url) if "settings" in locals() else False,
+            type(exc).__name__,
+            str(exc)[:300],
+        )
+        return []
+
+
+async def qa_node(state: OpsPilotState) -> dict[str, Any]:
+    query = state.get("sanitized_text", "")
+    tenant_id = state.get("tenant_id", "default")
+    chunks: list[dict[str, Any]] = state.get("retrieved_chunks") or []
+
+    if not chunks:
+        chunks = await _retrieve_kb_chunks(query, tenant_id, state.get("thread_id", "unknown"))
 
     if not chunks:
         return {
@@ -337,28 +349,52 @@ async def qa_node(state: OpsPilotState) -> dict[str, Any]:
     return {"retrieved_chunks": chunks, "answer": resp.text, "citations": citations}
 
 
-def content_generator_node(state: OpsPilotState) -> dict[str, Any]:
+async def content_generator_node(state: OpsPilotState) -> dict[str, Any]:
     loops = state.get("critic_loops", 0)
     feedback = state.get("critique_feedback", "")
-    prompt = f"Create a concise, brand-aligned ops draft for:\n{state.get('sanitized_text', '')}"
+    tenant_id = state.get("tenant_id", "default")
+    thread_id = state.get("thread_id", "unknown")
+    request_text = _strip_signal_tags(state.get("sanitized_text", ""))
+
+    chunks = state.get("retrieved_chunks") or await _retrieve_kb_chunks(request_text, tenant_id, thread_id)
+    context_block = "\n\n".join(
+        f"[{(c.get('title') or c.get('doc_key') or 'Document').strip()}]\n{c['content']}"
+        for c in chunks[:5]
+    )
+
+    prompt = (
+        "Write a publication-ready technical blog draft in clean Markdown.\n"
+        "Requirements:\n"
+        "- Start with a clear, specific H1 headline (`# Title`)—do not echo raw XML/signal tags.\n"
+        "- Follow with a concise 2-3 sentence introduction.\n"
+        "- Use scannable `##` section headings and bullet points or numbered steps.\n"
+        "- Stay strictly factual; only cite metrics, dates, or procedures from the provided context or request.\n\n"
+        f"Request:\n{request_text}"
+    )
+    if context_block:
+        prompt += f"\n\nGrounded Knowledge Base Context:\n{context_block}"
     if feedback:
-        prompt += f"\n\nAddress this critic feedback:\n{feedback}"
+        prompt += f"\n\nAddress this editorial critic feedback:\n{feedback}"
 
     resp = generate_with_fallback(
-        system_prompt=_SYSTEM_GUARD + " Follow company brand voice: clear, factual, non-hyped.",
+        system_prompt=_SYSTEM_GUARD + " You are a senior technical writer: clear, structured, factual, non-hyped.",
         user_prompt=prompt,
-        thread_id=state.get("thread_id", "unknown"),
-        tenant_id=state.get("tenant_id", "default"),
+        thread_id=thread_id,
+        tenant_id=tenant_id,
         workflow="content_generator",
     )
-    return {"draft": resp.text, "critic_loops": loops + 1}
+    return {"draft": resp.text, "retrieved_chunks": chunks, "critic_loops": loops + 1}
 
 
 def content_critic_node(state: OpsPilotState) -> dict[str, Any]:
     draft = state.get("draft", "")
-    passed = len(draft.strip()) >= 20 and "TODO" not in draft
-    feedback = "" if passed else "Draft is too short or contains placeholders; expand with concrete facts."
-    return {"critic_passed": passed, "critique_feedback": feedback}
+    stripped = draft.strip()
+    issues: list[str] = []
+    if len(stripped) < 20:
+        issues.append("Draft is too short; expand with concrete facts.")
+    if any(marker in stripped for marker in ("TODO", "TBD", "<untrusted_signal")):
+        issues.append("Draft contains placeholders or raw signal tags.")
+    return {"critic_passed": not issues, "critique_feedback": " ".join(issues)}
 
 
 def _route_after_critic(state: OpsPilotState) -> str:
@@ -476,18 +512,128 @@ def triage_investigate_node(state: OpsPilotState) -> dict[str, Any]:
     }
 
 
+_DEFAULT_HUBSPOT_BLOG_ID = "447664517876"
+
+
+def _strip_signal_tags(raw: str) -> str:
+    return re.sub(r"</?untrusted_signal[^>]*>", "", raw or "").strip()
+
+
+def _slugify_title(title: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+    return slug[:80] or "opspilot-cms-draft"
+
+
+def _format_inline_markdown(text_line: str) -> str:
+    escaped = html.escape(text_line)
+    escaped = re.sub(r"`([^`]+)`", r"<code>\1</code>", escaped)
+    escaped = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", escaped)
+    escaped = re.sub(r"\*([^*]+)\*", r"<em>\1</em>", escaped)
+    escaped = re.sub(
+        r"\[([^\]]+)\]\((https?://[^)]+)\)",
+        r'<a href="\2" target="_blank" rel="noopener noreferrer">\1</a>',
+        escaped,
+    )
+    return escaped
+
+
+def markdown_to_html(md: str) -> str:
+    """Convert common Markdown blog syntax into clean semantic HTML for HubSpot."""
+    lines = (md or "").splitlines()
+    out: list[str] = []
+    in_ul = False
+    in_ol = False
+    in_code = False
+    code_lines: list[str] = []
+
+    def _close_lists() -> None:
+        nonlocal in_ul, in_ol
+        if in_ul:
+            out.append("</ul>")
+            in_ul = False
+        if in_ol:
+            out.append("</ol>")
+            in_ol = False
+
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            _close_lists()
+            if in_code:
+                out.append(f"<pre><code>{html.escape(chr(10).join(code_lines))}</code></pre>")
+                code_lines = []
+                in_code = False
+            else:
+                in_code = True
+            continue
+        if in_code:
+            code_lines.append(line)
+            continue
+        if not stripped:
+            _close_lists()
+            continue
+        if stripped.startswith("### "):
+            _close_lists()
+            out.append(f"<h3>{_format_inline_markdown(stripped[4:])}</h3>")
+        elif stripped.startswith("## "):
+            _close_lists()
+            out.append(f"<h2>{_format_inline_markdown(stripped[3:])}</h2>")
+        elif stripped.startswith("# "):
+            _close_lists()
+            out.append(f"<h1>{_format_inline_markdown(stripped[2:])}</h1>")
+        elif re.match(r"^[-*]\s+", stripped):
+            if in_ol:
+                out.append("</ol>")
+                in_ol = False
+            if not in_ul:
+                out.append("<ul>")
+                in_ul = True
+            item_text = re.sub(r"^[-*]\s+", "", stripped)
+            out.append(f"<li>{_format_inline_markdown(item_text)}</li>")
+        elif re.match(r"^\d+\.\s+", stripped):
+            if in_ul:
+                out.append("</ul>")
+                in_ul = False
+            if not in_ol:
+                out.append("<ol>")
+                in_ol = True
+            item_text = re.sub(r"^\d+\.\s+", "", stripped)
+            out.append(f"<li>{_format_inline_markdown(item_text)}</li>")
+        else:
+            _close_lists()
+            out.append(f"<p>{_format_inline_markdown(stripped)}</p>")
+
+    _close_lists()
+    if in_code and code_lines:
+        out.append(f"<pre><code>{html.escape(chr(10).join(code_lines))}</code></pre>")
+    return "\n".join(out)
+
+
+def _extract_cms_title(draft: str, sanitized_text: str) -> str:
+    for line in (draft or "").splitlines():
+        s = line.strip()
+        if s.startswith("# ") and len(s) > 2:
+            return s[2:].strip()[:120]
+    cleaned = _strip_signal_tags(sanitized_text)
+    first_line = next((line.strip() for line in cleaned.splitlines() if line.strip()), "")
+    return first_line[:120] if first_line else "OpsPilot CMS Draft"
+
+
 def content_prepare_hitl_node(state: OpsPilotState) -> dict[str, Any]:
     """Package a generated content draft into a HITL-gated draft_cms_post action."""
+    draft = state.get("draft", "")
     text_body = state.get("sanitized_text", "")
     meta = state.get("metadata") or {}
-    first_line = next((line.strip() for line in text_body.splitlines() if line.strip()), "")
-    title = first_line[:120] if first_line else "OpsPilot CMS Draft"
+    title = _extract_cms_title(draft, text_body)
     proposed = {
         "tool_name": "draft_cms_post",
         "arguments": {
             "title": title,
-            "markdown_body": state.get("draft", ""),
-            "channel": meta.get("channel") or "#general",
+            "slug": _slugify_title(title),
+            "markdown_body": draft,
+            "html_body": markdown_to_html(draft),
+            "content_group_id": meta.get("content_group_id") or _DEFAULT_HUBSPOT_BLOG_ID,
+            "channel": meta.get("channel") or "#support-opspilot",
             "tenant_id": state.get("tenant_id", "default"),
         },
     }
