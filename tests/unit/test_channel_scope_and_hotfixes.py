@@ -297,3 +297,49 @@ def test_content_prepare_hitl_payload_and_ui_normalization_contract(
     assert "function normalizeToolPayload" in hitl_view_source
     assert 'toolName === "draft_cms_post"' in hitl_view_source
     assert "stripUntrustedSignalTags" in hitl_view_source
+
+
+@pytest.mark.asyncio
+async def test_ingest_slack_ignores_subtype_and_empty_messages(monkeypatch):
+    import httpx
+
+    from packages.core.config import Settings
+    from services.api.app import main as api_main
+    from services.api.app.routers import ingest as ingest_router
+
+    settings = Settings(_env_file=None, slack_signing_secret="")
+    monkeypatch.setattr(ingest_router, "get_settings", lambda: settings)
+
+    class _DummyDb:
+        pass
+
+    async def _override_get_db():
+        yield _DummyDb()
+
+    api_main.app.dependency_overrides[ingest_router.get_db] = _override_get_db
+    try:
+        transport = httpx.ASGITransport(app=api_main.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            deleted_resp = await client.post(
+                "/ingest/slack",
+                json={
+                    "team_id": "T123",
+                    "event_id": "Ev1",
+                    "event": {"type": "message", "subtype": "message_deleted", "channel": "C1"},
+                },
+            )
+            empty_resp = await client.post(
+                "/ingest/slack",
+                json={
+                    "team_id": "T123",
+                    "event_id": "Ev2",
+                    "event": {"type": "message", "channel": "C1", "text": "   "},
+                },
+            )
+    finally:
+        api_main.app.dependency_overrides.clear()
+
+    assert deleted_resp.status_code == 202
+    assert deleted_resp.json() == {"accepted": True, "ignored": "subtype:message_deleted"}
+    assert empty_resp.status_code == 202
+    assert empty_resp.json() == {"accepted": True, "ignored": "empty_message"}

@@ -514,3 +514,78 @@ async def test_decide_hitl_draft_cms_post_without_n8n_url_and_http_error(
     err_exec = err_resp.json()["execution_result"]
     assert err_exec["status"] == "dispatch_error"
     assert "connection refused" in err_exec["error"]
+
+
+@pytest.mark.asyncio
+async def test_get_control_plane_metrics_reads_db_embedding_cache_metrics(
+    monkeypatch, fake_db_override
+):
+    from types import SimpleNamespace
+
+    from packages.rag.embeddings import reset_embedding_cache
+
+    reset_embedding_cache()
+
+    class _FakeResult:
+        def __init__(self, rows=None, one=None):
+            self._rows = rows or []
+            self._one = one
+
+        def fetchall(self):
+            return self._rows
+
+        def fetchone(self):
+            return self._one
+
+    class _FakeMetricsSession:
+        async def execute(self, stmt, params=None):
+            sql = str(stmt)
+            if "FROM inbound_events" in sql:
+                return _FakeResult(rows=[SimpleNamespace(status="completed", cnt=3)])
+            if "FROM shadow_eval_runs" in sql:
+                return _FakeResult(
+                    one=SimpleNamespace(
+                        _mapping={
+                            "total_runs": 1,
+                            "primary_cost_usd": 0.0001,
+                            "shadow_cost_usd": 0.0002,
+                            "avg_primary_latency_ms": 1184,
+                            "avg_shadow_latency_ms": 3842,
+                        }
+                    )
+                )
+            if "FROM tenant_budgets" in sql:
+                return _FakeResult(rows=[])
+            if "FROM embedding_cache_metrics" in sql:
+                return _FakeResult(one=SimpleNamespace(hits=3, misses=1))
+            return _FakeResult()
+
+    fake_db_override["session"] = _FakeMetricsSession()
+
+    settings = Settings(
+        _env_file=None,
+        enable_local_operator_auth=True,
+        control_plane_jwt_secret="jwt-test-secret-0123456789abcdef0123456789",
+    )
+    monkeypatch.setattr(admin_router_mod, "get_settings", lambda: settings)
+    monkeypatch.setattr(auth_mod, "get_settings", lambda: settings)
+
+    op_jwt = auth_mod.create_operator_token("ops-lead@acme.dev")
+    transport = httpx.ASGITransport(app=api_main.app)
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        resp = await client.get(
+            "/admin/metrics",
+            headers={"Authorization": f"Bearer {op_jwt}"},
+        )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["events_by_status"] == {"completed": 3}
+    assert body["cache_summary"] == {
+        "hits": 3,
+        "misses": 1,
+        "total_requests": 4,
+        "hit_rate": 0.75,
+    }
+    assert body["cache_hit_rate"] == 0.75
