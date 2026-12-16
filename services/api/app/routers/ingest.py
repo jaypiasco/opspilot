@@ -144,7 +144,7 @@ async def _enqueue_sanitized_signal(
 
 
 async def _ack_slack_reaction(bot_token: str, channel: str, ts: str) -> None:
-    """Add an immediate :eyes: reaction on Slack so users know the message was received."""
+    """Add an immediate :white_check_mark: reaction on Slack so users know the message was received."""
     try:
         import httpx
 
@@ -152,7 +152,7 @@ async def _ack_slack_reaction(bot_token: str, channel: str, ts: str) -> None:
             await client.post(
                 "https://slack.com/api/reactions.add",
                 headers={"Authorization": f"Bearer {bot_token}"},
-                json={"channel": channel, "timestamp": ts, "name": "eyes"},
+                json={"channel": channel, "timestamp": ts, "name": "white_check_mark"},
             )
     except Exception:
         pass
