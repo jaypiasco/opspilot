@@ -589,3 +589,61 @@ async def test_get_control_plane_metrics_reads_db_embedding_cache_metrics(
         "hit_rate": 0.75,
     }
     assert body["cache_hit_rate"] == 0.75
+
+
+@pytest.mark.asyncio
+async def test_list_kb_documents_returns_active_documents(monkeypatch, fake_db_override):
+    from types import SimpleNamespace
+
+    class _FakeResult:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def fetchall(self):
+            return self._rows
+
+    class _FakeDocsSession:
+        async def execute(self, stmt, params=None):
+            assert "FROM documents d" in str(stmt)
+            return _FakeResult(
+                [
+                    SimpleNamespace(
+                        _mapping={
+                            "id": "doc-1",
+                            "tenant_id": "T0C1L21R0CU",
+                            "doc_key": "runbook-redis-latency",
+                            "title": "OpsPilot Production Operations Runbook",
+                            "doc_type": "runbook",
+                            "role_scope": ["default"],
+                            "source_uri": "OpsPilot_Production_Operations_Runbook_v3.0.pdf",
+                            "version": 1,
+                            "created_at": "2026-12-16T00:00:00Z",
+                            "chunk_count": 8,
+                        }
+                    )
+                ]
+            )
+
+    fake_db_override["session"] = _FakeDocsSession()
+
+    settings = Settings(
+        _env_file=None,
+        enable_local_operator_auth=True,
+        control_plane_jwt_secret="jwt-test-secret-0123456789abcdef0123456789",
+    )
+    monkeypatch.setattr(auth_mod, "get_settings", lambda: settings)
+
+    op_jwt = auth_mod.create_operator_token("ops-lead@acme.dev")
+    transport = httpx.ASGITransport(app=api_main.app)
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        resp = await client.get(
+            "/kb/documents",
+            headers={"Authorization": f"Bearer {op_jwt}"},
+        )
+
+    assert resp.status_code == 200
+    items = resp.json()["items"]
+    assert len(items) == 1
+    assert items[0]["doc_key"] == "runbook-redis-latency"
+    assert items[0]["chunk_count"] == 8

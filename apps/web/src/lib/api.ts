@@ -227,6 +227,38 @@ export async function drainQueue(jwt: string): Promise<DrainResult> {
   return res.json();
 }
 
+export interface KnowledgeDocument {
+  id: string;
+  tenant_id: string;
+  doc_key: string;
+  title: string;
+  doc_type: string;
+  role_scope: string[];
+  source_uri: string | null;
+  version: number;
+  created_at: string;
+  chunk_count: number;
+}
+
+export async function listKnowledgeDocuments(
+  jwt: string,
+  tenantId?: string
+): Promise<KnowledgeDocument[]> {
+  const params = tenantId ? `?tenant_id=${encodeURIComponent(tenantId)}` : "";
+  const res = await fetch(`${getApiBase()}/kb/documents${params}`, {
+    headers: { Authorization: `Bearer ${jwt}` },
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new ApiError(
+      await parseErrorDetail(res, "Failed to load knowledge documents"),
+      res.status
+    );
+  }
+  const data = await res.json();
+  return data.items || [];
+}
+
 export async function searchKnowledgeBase(body: {
   tenant_id: string;
   query: string;

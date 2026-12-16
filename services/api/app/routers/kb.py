@@ -3,6 +3,7 @@ import hmac
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.core.config import Settings, get_settings
@@ -125,6 +126,40 @@ async def ingest_pdf_doc(
         source_uri=file.filename,
     )
     return res.__dict__
+
+
+@router.get("/documents")
+async def list_kb_documents(
+    tenant_id: str | None = None,
+    db: AsyncSession = Depends(get_db),
+    _: OperatorPrincipal = Depends(verify_operator_token),
+):
+    rows = await db.execute(
+        text(
+            """
+            SELECT
+                d.id::text AS id,
+                d.tenant_id,
+                d.doc_key,
+                d.title,
+                d.doc_type,
+                d.role_scope,
+                d.source_uri,
+                d.version,
+                d.created_at,
+                COUNT(c.id)::int AS chunk_count
+            FROM documents d
+            LEFT JOIN document_chunks c ON c.document_id = d.id
+            WHERE d.is_active = TRUE
+              AND (CAST(:tenant_id AS text) IS NULL OR d.tenant_id = :tenant_id)
+            GROUP BY d.id
+            ORDER BY d.created_at DESC
+            LIMIT 100
+            """
+        ),
+        {"tenant_id": tenant_id},
+    )
+    return {"items": [dict(r._mapping) for r in rows.fetchall()]}
 
 
 @router.post("/search")
