@@ -37,7 +37,7 @@ export function KnowledgeBaseView({ token }: KnowledgeBaseViewProps) {
   const [roleScopes, setRoleScopes] = useState("default");
   const [results, setResults] = useState<RetrievedChunk[]>([]);
   const [documents, setDocuments] = useState<KnowledgeDocument[]>([]);
-  const [isLoadingDocs, setIsLoadingDocs] = useState(false);
+  const [isLoadingDocs, setIsLoadingDocs] = useState(Boolean(token));
   const [hasSearched, setHasSearched] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState("");
@@ -60,7 +60,6 @@ export function KnowledgeBaseView({ token }: KnowledgeBaseViewProps) {
 
   const loadDocuments = useCallback(async () => {
     if (!token) return;
-    setIsLoadingDocs(true);
     try {
       const items = await listKnowledgeDocuments(token);
       setDocuments(items);
@@ -72,8 +71,22 @@ export function KnowledgeBaseView({ token }: KnowledgeBaseViewProps) {
   }, [token]);
 
   useEffect(() => {
-    void loadDocuments();
-  }, [loadDocuments]);
+    if (!token) return;
+    let cancelled = false;
+    listKnowledgeDocuments(token)
+      .then((items) => {
+        if (!cancelled) setDocuments(items);
+      })
+      .catch(() => {
+        // Non-fatal: search still works even if document listing fails.
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingDocs(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
 
   async function handleSearch(e: React.FormEvent) {
     e.preventDefault();
