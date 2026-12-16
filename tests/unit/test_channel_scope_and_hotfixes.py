@@ -144,7 +144,7 @@ async def test_slack_ingest_dispatches_eyes_reaction_ack(monkeypatch):
             "json": {
                 "channel": "C999",
                 "timestamp": "1700000000.123456",
-                "name": "eyes",
+                "name": "white_check_mark",
             },
         }
     ]
