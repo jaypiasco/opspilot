@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { FileUp, Plus, Search } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -21,7 +21,9 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   ingestKnowledgePdf,
   ingestKnowledgeText,
+  listKnowledgeDocuments,
   searchKnowledgeBase,
+  type KnowledgeDocument,
   type RetrievedChunk,
 } from "@/lib/api";
 
@@ -34,6 +36,8 @@ export function KnowledgeBaseView({ token }: KnowledgeBaseViewProps) {
   const [tenantId, setTenantId] = useState("default");
   const [roleScopes, setRoleScopes] = useState("default");
   const [results, setResults] = useState<RetrievedChunk[]>([]);
+  const [documents, setDocuments] = useState<KnowledgeDocument[]>([]);
+  const [isLoadingDocs, setIsLoadingDocs] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState("");
@@ -53,6 +57,23 @@ export function KnowledgeBaseView({ token }: KnowledgeBaseViewProps) {
     type: "success" | "error";
     text: string;
   } | null>(null);
+
+  const loadDocuments = useCallback(async () => {
+    if (!token) return;
+    setIsLoadingDocs(true);
+    try {
+      const items = await listKnowledgeDocuments(token);
+      setDocuments(items);
+    } catch {
+      // Non-fatal: search still works even if document listing fails.
+    } finally {
+      setIsLoadingDocs(false);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    void loadDocuments();
+  }, [loadDocuments]);
 
   async function handleSearch(e: React.FormEvent) {
     e.preventDefault();
@@ -125,6 +146,7 @@ export function KnowledgeBaseView({ token }: KnowledgeBaseViewProps) {
           text: `Ingested PDF "${res.doc_key}" v${res.version} (${res.chunks_created} chunks).`,
         });
       }
+      await loadDocuments();
     } catch (err) {
       setIngestMessage({
         type: "error",
@@ -209,17 +231,64 @@ export function KnowledgeBaseView({ token }: KnowledgeBaseViewProps) {
       )}
 
       {!hasSearched ? (
-        <Card className="border-border bg-card shadow-none">
-          <CardContent className="flex flex-col items-center justify-center py-14 text-center">
-            <p className="micro-label text-muted-foreground">RETRIEVAL INDEX</p>
-            <p className="mt-2 font-serif text-lg font-normal text-foreground">
-              Search or ingest knowledge documents
-            </p>
-            <p className="mt-1 max-w-md text-xs text-muted-foreground">
-              Test RBAC-scoped hybrid retrieval across company runbooks and policies, or ingest new Markdown and PDF documents.
-            </p>
-          </CardContent>
-        </Card>
+        documents.length > 0 ? (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between px-0.5">
+              <p className="micro-label text-muted-foreground">
+                INDEXED DOCUMENTS ({documents.length})
+              </p>
+            </div>
+            {documents.map((doc) => (
+              <Card key={doc.id} className="border-border bg-card shadow-none">
+                <CardHeader className="py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <CardTitle className="text-sm font-semibold">
+                        {doc.title}
+                      </CardTitle>
+                      <Badge variant="secondary" className="font-mono text-[11px] font-normal">
+                        {doc.doc_key}
+                      </Badge>
+                      <button
+                        type="button"
+                        onClick={() => setTenantId(doc.tenant_id)}
+                        title="Use this tenant ID for search"
+                        className="rounded-sm border border-border bg-muted/50 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                      >
+                        tenant: {doc.tenant_id}
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge variant="outline" className="font-mono text-[11px] font-normal">
+                        {doc.doc_type} · v{doc.version}
+                      </Badge>
+                      <Badge
+                        variant="outline"
+                        className="rounded-sm border-[#c5d9cd] bg-[#ebf2ee] font-mono text-[11px] text-[#2b5b45] tabular-nums"
+                      >
+                        {doc.chunk_count} chunks
+                      </Badge>
+                    </div>
+                  </div>
+                </CardHeader>
+              </Card>
+            ))}
+          </div>
+        ) : (
+          <Card className="border-border bg-card shadow-none">
+            <CardContent className="flex flex-col items-center justify-center py-14 text-center">
+              <p className="micro-label text-muted-foreground">RETRIEVAL INDEX</p>
+              <p className="mt-2 font-serif text-lg font-normal text-foreground">
+                {isLoadingDocs
+                  ? "Loading indexed documents…"
+                  : "Search or ingest knowledge documents"}
+              </p>
+              <p className="mt-1 max-w-md text-xs text-muted-foreground">
+                Test RBAC-scoped hybrid retrieval across company runbooks and policies, or ingest new Markdown and PDF documents.
+              </p>
+            </CardContent>
+          </Card>
+        )
       ) : results.length === 0 ? (
         <Card className="border-border bg-card shadow-none">
           <CardContent className="py-12 text-center text-sm text-muted-foreground">
