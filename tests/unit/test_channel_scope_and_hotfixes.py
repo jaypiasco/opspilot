@@ -302,6 +302,7 @@ def test_content_prepare_hitl_payload_and_ui_normalization_contract(
 @pytest.mark.asyncio
 async def test_ingest_slack_ignores_subtype_and_empty_messages(monkeypatch):
     import httpx
+
     from packages.core.config import Settings
     from services.api.app import main as api_main
     from services.api.app.routers import ingest as ingest_router
