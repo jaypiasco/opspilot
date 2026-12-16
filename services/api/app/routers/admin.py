@@ -314,11 +314,11 @@ async def get_control_plane_metrics(
         text(
             """
             SELECT
-                COUNT(*) AS total_runs,
-                COALESCE(SUM(primary_cost_usd), 0) AS primary_cost_usd,
-                COALESCE(SUM(shadow_cost_usd), 0) AS shadow_cost_usd,
-                COALESCE(AVG(primary_latency_ms), 0) AS avg_primary_latency_ms,
-                COALESCE(AVG(NULLIF(shadow_latency_ms, 0)), 0) AS avg_shadow_latency_ms
+                COUNT(*) FILTER (WHERE shadow_latency_ms > 0) AS total_runs,
+                COALESCE(SUM(primary_cost_usd) FILTER (WHERE shadow_latency_ms > 0), 0) AS primary_cost_usd,
+                COALESCE(SUM(shadow_cost_usd) FILTER (WHERE shadow_latency_ms > 0), 0) AS shadow_cost_usd,
+                COALESCE(AVG(primary_latency_ms) FILTER (WHERE shadow_latency_ms > 0), 0) AS avg_primary_latency_ms,
+                COALESCE(AVG(shadow_latency_ms) FILTER (WHERE shadow_latency_ms > 0), 0) AS avg_shadow_latency_ms
             FROM shadow_eval_runs
             """
         )
@@ -362,7 +362,11 @@ async def list_shadow_runs(
     _: OperatorPrincipal = Depends(verify_operator_token),
 ):
     rows = await db.execute(
-        text("SELECT * FROM shadow_eval_runs ORDER BY created_at DESC LIMIT 50")
+        text(
+            "SELECT * FROM shadow_eval_runs "
+            "WHERE shadow_latency_ms > 0 "
+            "ORDER BY created_at DESC LIMIT 50"
+        )
     )
     return {"items": [dict(r._mapping) for r in rows.fetchall()]}
 

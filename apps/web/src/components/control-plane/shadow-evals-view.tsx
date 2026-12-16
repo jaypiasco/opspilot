@@ -23,16 +23,21 @@ interface ShadowEvalsViewProps {
 export function ShadowEvalsView({ runs, metrics }: ShadowEvalsViewProps) {
   const [query, setQuery] = useState("");
 
+  const pairedRuns = useMemo(
+    () => runs.filter((r) => r.shadow_latency_ms > 0),
+    [runs]
+  );
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return runs;
-    return runs.filter(
+    if (!q) return pairedRuns;
+    return pairedRuns.filter(
       (r) =>
         r.workflow.toLowerCase().includes(q) ||
         r.primary_model.toLowerCase().includes(q) ||
         r.shadow_model.toLowerCase().includes(q)
     );
-  }, [runs, query]);
+  }, [pairedRuns, query]);
 
   const primaryCost = metrics?.shadow_summary?.primary_cost_usd ?? 0;
   const shadowCost = metrics?.shadow_summary?.shadow_cost_usd ?? 0;
@@ -57,8 +62,10 @@ export function ShadowEvalsView({ runs, metrics }: ShadowEvalsViewProps) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5 text-xs text-muted-foreground">
           <span className="rounded-sm border border-border bg-card px-2.5 py-1.5 tabular-nums">
-            <span className="micro-label mr-1.5 text-[10px]">Runs</span>
-            <strong className="font-medium text-foreground">{runs.length}</strong>
+            <span className="micro-label mr-1.5 text-[10px]">Paired Runs</span>
+            <strong className="font-medium text-foreground">
+              {pairedRuns.length}
+            </strong>
           </span>
           <span className="rounded-sm border border-border bg-card px-2.5 py-1.5 tabular-nums">
             <span className="micro-label mr-1.5 text-[10px]">Spend</span>
