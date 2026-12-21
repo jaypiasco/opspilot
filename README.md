@@ -4,7 +4,7 @@
 
 **Autonomous Multi-Agent Knowledge, Triage & Workflow Engine**
 
-[![CI](https://github.com/jaypiasco/opspilot/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/jaypiasco/opspilot/actions/workflows/ci.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/jaypiasco/opspilot/ci.yml?branch=main&label=CI&style=flat-square)](https://github.com/jaypiasco/opspilot/actions/workflows/ci.yml)
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=flat-square&logo=fastapi&logoColor=white)
 ![LangGraph](https://img.shields.io/badge/LangGraph-PostgresSaver-1C3C3C?style=flat-square)
