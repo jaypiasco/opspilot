@@ -344,6 +344,10 @@ async def qa_node(state: OpsPilotState) -> dict[str, Any]:
         thread_id=state.get("thread_id", "unknown"),
         tenant_id=tenant_id,
         resp=resp,
+        input_preview=query,
+        user_id=str((state.get("metadata") or {}).get("user") or tenant_id),
+        tags=["qa", state.get("source", "unknown"), f"tenant:{tenant_id}"],
+        workflow="qa",
     )
     citations = [f"{c['doc_key']}:{c['chunk_id']}" for c in chunks[:5]]
     return {"retrieved_chunks": chunks, "answer": resp.text, "citations": citations}
@@ -381,6 +385,16 @@ async def content_generator_node(state: OpsPilotState) -> dict[str, Any]:
         user_prompt=prompt,
         thread_id=thread_id,
         tenant_id=tenant_id,
+        workflow="content_generator",
+    )
+    record_langfuse_generation(
+        trace_name="content_generator_node",
+        thread_id=thread_id,
+        tenant_id=tenant_id,
+        resp=resp,
+        input_preview=request_text,
+        user_id=str((state.get("metadata") or {}).get("user") or tenant_id),
+        tags=["content", "cms_draft", state.get("source", "unknown"), f"tenant:{tenant_id}"],
         workflow="content_generator",
     )
     return {"draft": resp.text, "retrieved_chunks": chunks, "critic_loops": loops + 1}

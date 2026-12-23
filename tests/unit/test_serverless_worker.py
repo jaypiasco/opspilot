@@ -573,6 +573,9 @@ def test_record_langfuse_generation_calls_v5_api_and_flush(monkeypatch):
         tenant_id="tenant-xyz",
         resp=resp,
         input_preview="Why did worker pod crash?",
+        user_id="U12345",
+        tags=["qa", "slack"],
+        workflow="qa",
     )
 
     assert recorded["init_kwargs"]["public_key"] == "pk-lf-test"
@@ -580,12 +583,16 @@ def test_record_langfuse_generation_calls_v5_api_and_flush(monkeypatch):
     assert recorded["propagate"] == {
         "session_id": "thread-123",
         "trace_name": "qa_specialist",
-        "metadata": {"tenant_id": "tenant-xyz"},
+        "user_id": "U12345",
+        "tags": ["qa", "slack"],
+        "metadata": {"tenant_id": "tenant-xyz", "workflow": "qa"},
     }
     assert recorded["obs_kwargs"]["as_type"] == "generation"
     assert recorded["obs_kwargs"]["model"] == "gemini-2.5-flash"
-    assert recorded["obs_kwargs"]["usage_details"] == {"input": 120, "output": 24}
+    assert recorded["obs_kwargs"]["input"] == "Why did worker pod crash?"
+    assert recorded["obs_kwargs"]["usage_details"] == {"input": 120, "output": 24, "total": 144}
     assert recorded["obs_kwargs"]["cost_details"] == {"total": 0.000032}
+    assert recorded["obs_kwargs"]["model_parameters"] == {"temperature": 0.2}
     assert recorded["flushed"] is True
 
     # Never raises even if Langfuse flush/client errors

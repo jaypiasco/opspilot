@@ -246,6 +246,10 @@ def record_langfuse_generation(
     tenant_id: str,
     resp: LLMResponse,
     input_preview: str | None = None,
+    user_id: str | None = None,
+    tags: list[str] | None = None,
+    workflow: str | None = None,
+    model_parameters: dict[str, Any] | None = None,
 ) -> None:
     settings = get_settings()
     if not (settings.langfuse_public_key and settings.langfuse_secret_key):
@@ -260,52 +264,81 @@ def record_langfuse_generation(
             host=settings.langfuse_host,
             environment=settings.langfuse_environment or None,
         )
-        obs_kwargs = {
+        total_tokens = resp.input_tokens + resp.output_tokens
+        meta: dict[str, Any] = {
+            "tenant_id": tenant_id,
+            "thread_id": thread_id,
+            "latency_ms": resp.latency_ms,
+            "cost_usd": resp.cost_usd,
+        }
+        if workflow:
+            meta["workflow"] = workflow
+
+        obs_kwargs: dict[str, Any] = {
             "name": trace_name,
             "as_type": "generation",
             "model": resp.model,
-            "output": resp.text[:500],
-            "usage_details": {"input": resp.input_tokens, "output": resp.output_tokens},
-            "cost_details": {"total": resp.cost_usd},
-            "metadata": {
-                "tenant_id": tenant_id,
-                "thread_id": thread_id,
-                "latency_ms": resp.latency_ms,
-                "cost_usd": resp.cost_usd,
+            "model_parameters": model_parameters or {"temperature": 0.2},
+            "output": resp.text[:1000],
+            "usage_details": {
+                "input": resp.input_tokens,
+                "output": resp.output_tokens,
+                "total": total_tokens,
             },
+            "cost_details": {"total": resp.cost_usd},
+            "metadata": meta,
         }
         if input_preview is not None:
-            obs_kwargs["input"] = input_preview[:500]
+            obs_kwargs["input"] = input_preview[:1000]
+
+        prop_kwargs: dict[str, Any] = {
+            "session_id": thread_id[:200],
+            "trace_name": trace_name[:200],
+            "metadata": {
+                "tenant_id": str(tenant_id)[:180],
+                **({"workflow": workflow[:180]} if workflow else {}),
+            },
+        }
+        if user_id:
+            prop_kwargs["user_id"] = str(user_id)[:200]
+        if tags:
+            prop_kwargs["tags"] = [str(t)[:200] for t in tags if str(t).strip()]
 
         if hasattr(lf, "start_as_current_observation"):
             propagate = getattr(langfuse_mod, "propagate_attributes", None)
+            end_time_ns = time.time_ns() + max(0, resp.latency_ms) * 1_000_000
             if propagate is not None:
-                with propagate(
-                    session_id=thread_id[:200],
-                    trace_name=trace_name[:200],
-                    metadata={"tenant_id": str(tenant_id)[:180]},
-                ):
-                    with lf.start_as_current_observation(**obs_kwargs):
-                        pass
+                with propagate(**prop_kwargs):
+                    with lf.start_as_current_observation(**obs_kwargs) as gen:
+                        if hasattr(gen, "end"):
+                            gen.end(end_time=end_time_ns)
             else:
-                with lf.start_as_current_observation(**obs_kwargs):
-                    pass
+                with lf.start_as_current_observation(**obs_kwargs) as gen:
+                    if hasattr(gen, "end"):
+                        gen.end(end_time=end_time_ns)
         elif hasattr(lf, "start_observation"):
             gen = lf.start_observation(**obs_kwargs)
-            gen.end()
+            gen.end(end_time=time.time_ns() + max(0, resp.latency_ms) * 1_000_000)
         elif hasattr(lf, "trace"):
             trace = lf.trace(
                 name=trace_name,
                 session_id=thread_id,
-                metadata={"tenant_id": tenant_id},
+                user_id=user_id,
+                tags=tags,
+                metadata=prop_kwargs["metadata"],
             )
             trace.generation(
                 name=trace_name,
                 model=resp.model,
-                input=input_preview[:500] if input_preview else None,
-                output=resp.text[:500],
-                usage={"input": resp.input_tokens, "output": resp.output_tokens},
-                metadata={"latency_ms": resp.latency_ms, "cost_usd": resp.cost_usd},
+                model_parameters=obs_kwargs["model_parameters"],
+                input=input_preview[:1000] if input_preview else None,
+                output=resp.text[:1000],
+                usage={
+                    "input": resp.input_tokens,
+                    "output": resp.output_tokens,
+                    "total": total_tokens,
+                },
+                metadata=meta,
             )
         lf.flush()
     except Exception as exc:

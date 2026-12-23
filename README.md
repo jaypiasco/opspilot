@@ -4,7 +4,7 @@
 
 **Autonomous Multi-Agent Knowledge, Triage & Workflow Engine**
 
-[![CI](https://github.com/jaypiasco/opspilot/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/jaypiasco/opspilot/actions/workflows/ci.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/jaypiasco/opspilot/ci.yml?branch=main&label=CI&style=flat-square)](https://github.com/jaypiasco/opspilot/actions/workflows/ci.yml)
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=flat-square&logo=fastapi&logoColor=white)
 ![LangGraph](https://img.shields.io/badge/LangGraph-PostgresSaver-1C3C3C?style=flat-square)
@@ -17,10 +17,10 @@
 
 ---
 
-OpsPilot converts untrusted external signals (Slack, Telegram, Gmail/IMAP, webhooks, and scheduled triggers) into grounded, audited actions across company tools. Every payload passes through cryptographic signature verification, Presidio PII/secret redaction, and prompt-injection hardening before reaching an LLM or database, while state-mutating actions pause at a LangGraph `interrupt()` until an operator approves them in the Control Plane.
+OpsPilot converts untrusted external signals (Slack, Telegram, Email, webhooks, and scheduled triggers) into grounded, audited actions across company tools. Every payload passes through signature verification (Slack/Telegram/webhook), regex + optional Presidio PII/secret redaction, and prompt-injection hardening before reaching an LLM or database, while state-mutating actions pause at a LangGraph `interrupt()` until an operator approves them in the Control Plane.
 
 > [!IMPORTANT]
-> External mutations (`create_issue_ticket`, `draft_cms_post`) require an `idempotency_key` and an authenticated operator HITL approval token in the Next.js Control Plane before FastMCP or n8n executes.
+> External mutations (`create_issue_ticket`, `draft_cms_post`) require an `idempotency_key` and an authenticated operator HITL approval token in the Next.js Control Plane before FastAPI dispatches them to n8n webhooks (FastMCP also enforces this token on its mutating tools).
 
 ## Architecture
 
@@ -32,11 +32,11 @@ OpsPilot converts untrusted external signals (Slack, Telegram, Gmail/IMAP, webho
 
 | Layer | Module | Responsibility |
 | :--- | :--- | :--- |
-| **Ingestion & Security Gate** | `services/api` | HMAC/secret verification, `<3s` `202 Accepted` ack, idempotency, Presidio + regex PII masking, `<untrusted_signal>` hardening |
+| **Ingestion & Security Gate** | `services/api` | Slack/Telegram/webhook signature checks, `<3s` `202 Accepted` ack, idempotency, regex + optional Presidio PII masking, `<untrusted_signal>` hardening |
 | **Hybrid RAG Engine** | `packages/rag` | PostgreSQL + `pgvector` HNSW + BM25/FTS with Reciprocal Rank Fusion (RRF), SQL-level tenant/RBAC filtering, atomic versioning |
-| **Stateful Orchestrator** | `packages/agents` | LangGraph Supervisor (`PostgresSaver`), Knowledge Q&A, Generator + Critic (`≤3` loops), HITL `interrupt()`, shadow model runner |
-| **FastMCP + n8n Execution** | `services/mcp_server`, `n8n/` | Least-privilege RBAC-scoped MCP tools paired with n8n SaaS workflows (Jira, HubSpot, CMS, notifications, DLQ) |
-| **Evals & Control Plane** | `evals/`, `apps/web` | Golden RAG (`Recall@5 >= 0.85`), 20+ red-team injection CI suite (`100%` refusal), Langfuse tracing, Next.js HITL dashboard |
+| **Stateful Orchestrator** | `packages/agents` | LangGraph Supervisor (`PostgresSaver`), Knowledge Q&A (+ Slack/Telegram replies), Generator + Critic (`≤3` loops), triage enrichment, HITL `interrupt()`, shadow model runner |
+| **FastMCP + n8n Execution** | `services/mcp_server`, `n8n/` | RBAC-scoped FastMCP (`search_runbooks` for QA) and n8n SaaS workflows (Jira, HubSpot, CMS, notifications, DLQ) dispatched on HITL approval |
+| **Evals & Control Plane** | `evals/`, `apps/web` | Golden RAG (`Recall@5 >= 0.85`), 20+ red-team injection CI suite (`100%` refusal), Langfuse tracing, Next.js HITL dashboard (Cognito/JWT RBAC) |
 
 ## Quickstart
 
